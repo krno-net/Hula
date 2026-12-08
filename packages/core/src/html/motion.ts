@@ -63,7 +63,9 @@ function isTiming(token: string) {
 	return token === "linear" || token.sub(1, 4) === "ease" || token.sub(1, 13) === "cubic-bezier(" || token.sub(1, 5) === "steps";
 }
 
+const TRANSITION_CACHE_LIMIT = 1024;
 const transitionCache = new Map<string, Transitions | false>();
+let transitionCacheSize = 0;
 
 /** The element's `transition` as CSS property -> tween. Undefined when nothing transitions. */
 export function readTransitions(c: Computed): Transitions | undefined {
@@ -75,7 +77,13 @@ export function readTransitions(c: Computed): Transitions | undefined {
 	const cached = transitionCache.get(key);
 	if (cached !== undefined) return cached === false ? undefined : cached;
 	const parsed = parseTransitions(c);
+	// shortcut: the cache is dropped whole when full instead of evicting least-recently-used entries.
+	if (transitionCacheSize >= TRANSITION_CACHE_LIMIT) {
+		transitionCache.clear();
+		transitionCacheSize = 0;
+	}
 	transitionCache.set(key, parsed ?? false);
+	transitionCacheSize++;
 	return parsed;
 }
 

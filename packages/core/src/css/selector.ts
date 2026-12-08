@@ -23,6 +23,8 @@ export interface El {
 	/** Element siblings before this one (nearest first) and after it (nearest first), for + ~ and :has(+ x). */
 	before?: () => El[];
 	after?: () => El[];
+	/** Cached sorted attribute signature for StyleEngine cache keys (computed lazily once per El). */
+	attrKey?: string;
 }
 
 interface AttrTest {

@@ -1,17 +1,84 @@
 // Renders HTML elements as Roblox UI objects, styled by the CSS engine.
+// Delegates pure layout/sizing/paint to ./layout.ts, lifecycle hooks to ./elements/hooks.ts, and control parts to ./elements/parts.tsx.
 import React, { Children, createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "@rbxts/react";
-import { createPortal } from "@rbxts/react-roblox";
-import { GuiService, UserInputService } from "@rbxts/services";
-import { anchorPlacement, closesDialog, inside, invocation, pointPlacement } from "./popover";
+import type { El } from "../css/selector";
+import { parseNumber, trim, type LenContext } from "../css/values";
+import {
+	accordionChange,
+	activate as runBehavior,
+	contextMenu,
+	highlights,
+	isInteractive,
+	tooltipHover,
+	type Groups,
+	type Handle,
+} from "./behaviors";
 import { parseBackdropBlur } from "./blur";
+import {
+	decorateText,
+	DetailsContext,
+	makeEvent,
+	markerText,
+	OverlayContext,
+	type HulaEvent,
+	type OptionData,
+} from "./controls";
 import { DocumentRegistry } from "./document";
 import {
+	buildKeyframePlan,
+	computeStartingInitial,
+	pointerEvent,
+	useBehaviorRegistrations,
+	useExitTransition,
+	useHostSubscriptions,
+	usePopoverAndExitLifecycle,
+} from "./elements/hooks";
+import {
+	AnimatedPart,
+	buildProgressDecoration,
+	buildRangeDecoration,
+	buildSelectContent,
+	buildSelectPopup,
+	buildStrokeDecoration,
+	buildTextBoxInner,
+	flexItem,
+	padding,
+	sizeConstraint,
+	wrapElementOutput,
+} from "./elements/parts";
+import {
+	alignment,
+	assignProps,
+	automatic,
+	colorOf,
+	computeBorderStyle,
+	computeBoxSize,
+	contentText,
+	halfLeading,
+	length,
+	listLayout,
+	modalPlacement,
+	opacityOf,
+	paintOf,
+	prop,
+	px,
+	resolveChildLayout,
+	resolveHostClassName,
+	TEXT_X,
+	textAlignment,
+	textProps,
+	transformText,
+	type Layout,
+	type PaintKind,
+	type ParentInfo,
+} from "./layout";
+import { readAnimation, readTransform, readTransitions, useAnimated, useKeyframes } from "./motion";
+import { anchorPlacement, closesDialog, invocation, pointPlacement } from "./popover";
+import {
 	AbsoluteLayer,
-	BgGradientLayer,
 	NativeCorner,
 	parseBoxShadow,
 	parseCornerRadii,
-	parseGridColumns,
 	parseLinearGradient,
 	parseOutline,
 	parseTextShadow,
@@ -19,53 +86,11 @@ import {
 	supportsNativeUIShadow,
 	useNativeShadows,
 	useSticky,
-	type GridTemplate,
 	type OutlineSpec,
 	type ShadowSpec,
 } from "./visuals";
-import {
-	accordionChange,
-	activate as runBehavior,
-	contextMenu,
-	groupKinds,
-	highlights,
-	isInteractive,
-	memberKind,
-	tooltipHover,
-	type Group,
-	type Groups,
-	type Handle,
-} from "./behaviors";
-import type { Computed, StyleEngine } from "../css/cascade";
-import type { El } from "../css/selector";
-import { parseColor, parseLength, parseNumber, splitTop, trim, type Len, type LenContext, type Rgba } from "../css/values";
-import {
-	keyframeRun,
-	readAnimation,
-	readTransform,
-	readTransitions,
-	transitionsStroke,
-	useAnimated,
-	useKeyframes,
-	type KeyframeRun,
-	type Transform,
-	type Transitions,
-} from "./motion";
-import {
-	DetailsContext,
-	ModalLayer,
-	OverlayContext,
-	RangeParts,
-	type RangeLook,
-	SelectPopup,
-	decorateText,
-	makeEvent,
-	markerText,
-	readRange,
-	snap,
-	type HulaEvent,
-	type OptionData,
-} from "./controls";
+
+export type { Layout, ParentInfo };
 
 /** What can go inside an HTML element: elements, text, numbers, and lists of them. */
 export type HtmlNode = React.ReactNode | string | number | ReadonlyArray<HtmlNode>;
@@ -130,31 +155,6 @@ export interface HtmlProps {
 
 export type Document = DocumentRegistry;
 
-/** How a container lays out its children: block flow, inline flow (wrapping row), flex, or grid. */
-export type Layout = "block" | "inline" | "row" | "column";
-
-export interface ParentInfo {
-	el: El;
-	computed: Computed;
-	layout: Layout;
-	/** align-items: stretch on a flex container */
-	stretch: boolean;
-	/** The container sizes its width to its content (AutomaticSize X), so a child must not use Scale X. */
-	autoWidth?: boolean;
-	/** The container sizes its height to its content (AutomaticSize Y), so a child must not use Scale Y. */
-	autoHeight?: boolean;
-	/** Known pixel width of the container (if explicit non-percentage width), for aspect-ratio / img sizing. */
-	pxWidth?: number;
-	/** Inner pixel min-width of an auto-width container (e.g. context-menu min-width: 10rem), so width:100% children span full width without Scale feedback. */
-	minInnerWidth?: number;
-	/** Corner radius of an overflow:hidden parent (not using CanvasGroup), inherited by edge children with no radius of their own (e.g. .collapsible-trigger:hover). */
-	clipRadius?: UDim;
-	/** Parsed CSS grid-template-columns when the parent has display: grid / inline-grid. */
-	grid?: GridTemplate;
-	/** Column gap in pixels for uniform multi-column grids. */
-	gridGap?: number;
-}
-
 interface Slot {
 	index: number;
 	count: number;
@@ -179,7 +179,31 @@ const PopoverContext = createContext<(() => void) | undefined>(undefined);
 /** The groups an element sits in (tab list, toggle group, accordion...), by kind. */
 const GroupsContext = createContext<Groups>(new Map());
 
+/** Render counters for HulaProvider's debug output. */
+export interface RenderStats {
+	renders: number;
+	seconds: number;
+}
+export const StatsContext = createContext<RenderStats | undefined>(undefined);
+
 type Overrides = ReadonlyMap<string, [string | undefined, unknown]>;
+type Props = HtmlProps & { __tag: string; __pseudo?: string };
+type Child = defined;
+
+interface UiState {
+	hover: boolean;
+	focus: boolean;
+	focusVisible: boolean;
+	active: boolean;
+}
+const IDLE: UiState = { hover: false, focus: false, focusVisible: false, active: false };
+
+const NOT_ATTRIBUTES = new Set([
+	"children", "__tag", "style", "class", "className", "key", "ref", "defaultValue", "defaultChecked", "modal",
+	"onClick", "onChange", "onFocus", "onBlur", "onToggle", "onMouseEnter", "onMouseLeave", "onMouseMove", "__pseudo",
+]);
+const ATTRIBUTE_NAMES: Record<string, string> = { htmlFor: "for", readOnly: "readonly", tabIndex: "tabindex" };
+const OPAQUE_PROPS = { __tag: "#component" } as Props;
 
 /** Props with the attributes a behavior set. An override counts only while the prop still has the value it replaced. */
 function withOverrides(given: Props, overrides: Overrides): Props {
@@ -202,30 +226,6 @@ function classSet(props: Props): Set<string> {
 	return out;
 }
 
-const NOT_ATTRIBUTES = new Set([
-	"children", "__tag", "style", "class", "className", "key", "ref", "defaultValue", "defaultChecked", "modal",
-	"onClick", "onChange", "onFocus", "onBlur", "onToggle", "onMouseEnter", "onMouseLeave", "onMouseMove", "__pseudo",
-]);
-const ATTRIBUTE_NAMES: Record<string, string> = { htmlFor: "for", readOnly: "readonly", tabIndex: "tabindex" };
-const TEXT_INPUT_TYPES = new Set(["text", "email", "password", "search", "url", "tel", "number"]);
-
-const WEIGHTS: Record<string, Enum.FontWeight> = {
-	"100": Enum.FontWeight.Thin,
-	"200": Enum.FontWeight.ExtraLight,
-	"300": Enum.FontWeight.Light,
-	"400": Enum.FontWeight.Regular,
-	normal: Enum.FontWeight.Regular,
-	"500": Enum.FontWeight.Medium,
-	"600": Enum.FontWeight.SemiBold,
-	"700": Enum.FontWeight.Bold,
-	bold: Enum.FontWeight.Bold,
-	"800": Enum.FontWeight.ExtraBold,
-	"900": Enum.FontWeight.Heavy,
-};
-
-type Props = HtmlProps & { __tag: string; __pseudo?: string };
-type Child = defined;
-
 function isHtmlChild(child: Child): child is React.ReactElement<Props> {
 	return typeIs(child, "table") && HTML_ELEMENT_TYPES.has((child as React.ReactElement).type);
 }
@@ -246,14 +246,6 @@ function attributesOf(props: Props): Map<string, string> {
 	return attrs;
 }
 
-interface UiState {
-	hover: boolean;
-	focus: boolean;
-	focusVisible: boolean;
-	active: boolean;
-}
-const IDLE: UiState = { hover: false, focus: false, focusVisible: false, active: false };
-
 function makeEl(
 	tag: string,
 	props: Props,
@@ -271,7 +263,6 @@ function makeEl(
 	}
 	const attrs = attributesOf(props);
 	if (classText !== "") attrs.set("class", classText);
-	// Live state (checked, open) wins over the attribute the element was created with.
 	if (live !== undefined)
 		for (const [name, on] of live) {
 			if (on) attrs.set(name, "");
@@ -291,7 +282,6 @@ function makeEl(
 		focusVisible: state.focusVisible,
 		active: state.active,
 	};
-	// Children and siblings as written in the JSX, built only when a :has() or sibling selector asks.
 	let kids: El[] | undefined;
 	el.kids = () => {
 		if (kids === undefined) kids = elsOf(htmlKids(props.children), el);
@@ -331,14 +321,11 @@ function flattenChildren(children: unknown, out: defined[] = []): defined[] {
 	return out;
 }
 
-/** The non-text children, in the order renderChildren numbers them. */
 function htmlKids(children: unknown): defined[] {
 	const out: defined[] = [];
 	for (const child of flattenChildren(children)) if (!isText(child)) out.push(child);
 	return out;
 }
-
-const OPAQUE_PROPS = { __tag: "#component" } as Props;
 
 // shortcut: a child that is a component (not an HTML tag) is opaque, a box selectors cannot see into.
 function elsOf(list: defined[], parent: El | undefined): El[] {
@@ -348,293 +335,6 @@ function elsOf(list: defined[], parent: El | undefined): El[] {
 		return makeEl(props.__tag, props, parent, { index: i + 1, count: list.size(), order: i, getSiblings }, IDLE);
 	});
 }
-
-function assign(target: Record<string, unknown>, ...sources: object[]) {
-	for (const source of sources) for (const [k, v] of pairs(source as Record<string, unknown>)) target[k] = v;
-}
-
-// ---------------------------------------------------------------- reading computed values
-
-function prop(c: Computed, name: string): string | undefined {
-	return c.props.get(name);
-}
-
-function length(c: Computed, name: string, ctx?: LenContext): Len | undefined {
-	const v = prop(c, name);
-	return v !== undefined ? parseLength(v, ctx ?? { em: c.fontSize, rem: 16 }) : undefined;
-}
-
-/** Pixels for padding, gap and the like. shortcut: percentages count as 0 there; upgrade if a sheet needs them. */
-function px(c: Computed, name: string, ctx?: LenContext): number {
-	return math.max(length(c, name, ctx)?.px ?? 0, 0);
-}
-
-function colorOf(c: Computed, name: string): Rgba | undefined {
-	const current = parseColor(prop(c, "color") ?? "black");
-	const v = prop(c, name);
-	return v !== undefined ? parseColor(v, current) : undefined;
-}
-
-function opacityOf(c: Computed): number {
-	const v = prop(c, "opacity");
-	if (v === undefined) return 1;
-	const [pct] = v.match("^(%d*%.?%d+)%%$");
-	return math.clamp(pct !== undefined ? tonumber(pct)! / 100 : (parseNumber(v) ?? 1), 0, 1);
-}
-
-function isInlineLevel(display: string) {
-	return display.sub(1, 6) === "inline";
-}
-
-function isFlex(display: string) {
-	return display === "flex" || display === "inline-flex";
-}
-
-function isGrid(display: string) {
-	return display === "grid" || display === "inline-grid";
-}
-
-const SIDES = ["top", "right", "bottom", "left"] as const;
-
-/** One side's border width in pixels (0 when its style is none or hidden). */
-function sideWidth(c: Computed, side: string): number {
-	const style = prop(c, `border-${side}-style`) ?? "none";
-	if (style === "none" || style === "hidden") return 0;
-	const w = prop(c, `border-${side}-width`) ?? "medium";
-	if (w === "thin") return 1;
-	if (w === "medium") return 3;
-	if (w === "thick") return 5;
-	return px(c, `border-${side}-width`);
-}
-
-/** Extra top/bottom padding that gives one line of text its CSS line-height (half-leading). */
-function halfLeading(c: Computed): number {
-	const v = prop(c, "line-height") ?? "normal";
-	const n = parseNumber(v);
-	const lineHeight = v === "normal" ? c.fontSize * 1.2 : n !== undefined ? n * c.fontSize : (length(c, "line-height")?.px ?? c.fontSize);
-	// shortcut: assumes a single line; multi-line text gets the leading only around the block.
-	return math.max((lineHeight - c.fontSize) / 2, 0);
-}
-
-function alignment(value: string | undefined): "start" | "center" | "end" | undefined {
-	switch (value) {
-		case "center":
-			return "center";
-		case "end":
-		case "flex-end":
-		case "right":
-		case "self-end":
-			return "end";
-		case "start":
-		case "flex-start":
-		case "left":
-		case "self-start":
-		case "baseline":
-			return "start";
-	}
-	return undefined;
-}
-
-const TEXT_X = { start: Enum.TextXAlignment.Left, center: Enum.TextXAlignment.Center, end: Enum.TextXAlignment.Right };
-const H_ALIGN = { start: Enum.HorizontalAlignment.Left, center: Enum.HorizontalAlignment.Center, end: Enum.HorizontalAlignment.Right };
-const V_ALIGN = { start: Enum.VerticalAlignment.Top, center: Enum.VerticalAlignment.Center, end: Enum.VerticalAlignment.Bottom };
-const LINE_ALIGN = { start: Enum.ItemLineAlignment.Start, center: Enum.ItemLineAlignment.Center, end: Enum.ItemLineAlignment.End };
-
-function flexDistribution(justify: string | undefined): Enum.UIFlexAlignment {
-	if (justify === "space-between") return Enum.UIFlexAlignment.SpaceBetween;
-	if (justify === "space-around") return Enum.UIFlexAlignment.SpaceAround;
-	if (justify === "space-evenly") return Enum.UIFlexAlignment.SpaceEvenly;
-	return Enum.UIFlexAlignment.None;
-}
-
-function textAlignment(c: Computed, display: string): Enum.TextXAlignment {
-	if (isFlex(display)) {
-		const column = (prop(c, "flex-direction") ?? "row").sub(1, 6) === "column";
-		return TEXT_X[alignment(prop(c, column ? "align-items" : "justify-content")) ?? "start"];
-	}
-	return TEXT_X[alignment(prop(c, "text-align")) ?? "start"];
-}
-
-// Official Roblox Creator Store & built-in font families selectable via CSS font-family.
-const FONT_FAMILIES: Array<[string, string]> = [
-	["jetbrains", "rbxasset://fonts/families/RobotoMono.json"],
-	["fira", "rbxasset://fonts/families/RobotoMono.json"],
-	["mono", "rbxasset://fonts/families/RobotoMono.json"],
-	["inter", "rbxassetid://12187365364"],
-	["gotham", "rbxasset://fonts/families/GothamSSm.json"],
-	["builder", "rbxasset://fonts/families/BuilderSans.json"],
-];
-
-function fontOf(c: Computed, doc: Document): Font {
-	const family = (prop(c, "font-family") ?? "").lower();
-	let fontFamily = doc.font.Family;
-	if (family !== "") {
-		for (const [needle, resolved] of FONT_FAMILIES) {
-			if (family.find(needle, 1, true)[0] !== undefined) {
-				fontFamily = needle === "mono" ? doc.mono.Family : resolved;
-				break;
-			}
-		}
-	}
-	const weight = (WEIGHTS[prop(c, "font-weight") ?? "400"] as Enum.FontWeight | undefined) ?? Enum.FontWeight.Regular;
-	const style = prop(c, "font-style") === "italic" ? Enum.FontStyle.Italic : Enum.FontStyle.Normal;
-	return new Font(fontFamily, weight, style);
-}
-
-function resolveLineHeight(c: Computed): number | undefined {
-	const raw = prop(c, "line-height");
-	if (raw === undefined || raw === "normal") return undefined;
-	const plain = tonumber(raw);
-	if (plain !== undefined && plain > 0) return math.clamp(plain, 0.75, 3);
-	const parsed = parseLength(raw, { em: c.fontSize, rem: 16 });
-	if (parsed !== undefined && parsed.px > 0 && c.fontSize > 0) {
-		return math.clamp(parsed.px / c.fontSize, 0.75, 3);
-	}
-	return undefined;
-}
-
-function transformText(c: Computed, text: string): string {
-	const t = prop(c, "text-transform");
-	if (t === "uppercase") return text.upper();
-	if (t === "lowercase") return text.lower();
-	return text;
-}
-
-function textProps(c: Computed, doc: Document, opacity: number) {
-	const [color, alpha] = colorOf(c, "color") ?? [new Color3(), 1];
-	const lh = resolveLineHeight(c);
-	return {
-		TextColor3: color,
-		TextTransparency: 1 - alpha * opacity,
-		TextSize: c.fontSize,
-		FontFace: fontOf(c, doc),
-		LineHeight: lh,
-	};
-}
-
-// ---------------------------------------------------------------- layout pieces
-
-function listLayout(layout: Layout, c: Computed, ctx: LenContext, grid?: GridTemplate, fillCross = false) {
-	const textAlign = alignment(prop(c, "text-align")) ?? "start";
-	if (layout === "block")
-		return {
-			FillDirection: Enum.FillDirection.Vertical,
-			HorizontalAlignment: H_ALIGN[textAlign],
-			// In a min-width auto-width block container (e.g. context-menu / dropdown / toast), HorizontalFlex.Fill stretches children to full menu width without Scale-1 feedback.
-			// Never set HorizontalFlex.Fill without a min-width anchor, or Roblox squishes wider children (e.g. buttons in .demo-stack).
-			HorizontalFlex: fillCross ? Enum.UIFlexAlignment.Fill : Enum.UIFlexAlignment.None,
-			ItemLineAlignment: fillCross ? Enum.ItemLineAlignment.Stretch : Enum.ItemLineAlignment.Start,
-			Padding: new UDim(),
-		};
-	if (layout === "inline")
-		return {
-			FillDirection: Enum.FillDirection.Horizontal,
-			Wraps: true,
-			HorizontalAlignment: H_ALIGN[textAlign],
-			VerticalAlignment: Enum.VerticalAlignment.Center,
-			ItemLineAlignment: Enum.ItemLineAlignment.Center,
-			Padding: new UDim(),
-		};
-	const row = layout === "row";
-	const justify = prop(c, "justify-content");
-	const main = alignment(justify) ?? "start";
-	const alignItems = prop(c, "align-items") ?? "normal";
-	const cross = alignment(alignItems);
-	const distribution = flexDistribution(justify);
-	const wraps = grid !== undefined ? grid.uniform : prop(c, "flex-wrap") === "wrap";
-	return {
-		FillDirection: row ? Enum.FillDirection.Horizontal : Enum.FillDirection.Vertical,
-		Wraps: wraps,
-		Padding: new UDim(0, px(c, row ? "column-gap" : "row-gap", ctx)),
-		HorizontalAlignment: H_ALIGN[row ? main : (cross ?? "start")],
-		VerticalAlignment: V_ALIGN[row ? (cross ?? "start") : main],
-		HorizontalFlex: row ? distribution : fillCross && cross === undefined ? Enum.UIFlexAlignment.Fill : Enum.UIFlexAlignment.None,
-		VerticalFlex: row ? Enum.UIFlexAlignment.None : distribution,
-		// A fixed-width column stretches items via scale-1 widths; a min-width auto-width column uses HorizontalFlex.Fill + Stretch safely.
-		ItemLineAlignment:
-			cross !== undefined ? LINE_ALIGN[cross] : row || fillCross ? Enum.ItemLineAlignment.Stretch : Enum.ItemLineAlignment.Start,
-	};
-}
-
-/** Parses CSS `aspect-ratio: 16 / 9` or `aspect-ratio: 1.5` into width / height. */
-function parseAspectRatio(value: string | undefined): number | undefined {
-	if (value === undefined) return undefined;
-	const v = trim(value).lower();
-	if (v === "" || v === "auto") return undefined;
-	const [a, b] = v.match("^(%d*%.?%d+)%s*/%s*(%d*%.?%d+)$") as LuaTuple<[string?, string?]>;
-	if (a !== undefined && b !== undefined) {
-		const num = tonumber(a);
-		const den = tonumber(b);
-		if (num !== undefined && den !== undefined && den > 0) return num / den;
-	}
-	const single = parseNumber(v);
-	return single !== undefined && single > 0 ? single : undefined;
-}
-
-/** Width or height: [size, automatic]. `fill` is what "auto" means for a block-level box. */
-function axis(c: Computed, name: string, fill: boolean, ctx: LenContext): LuaTuple<[UDim, boolean]> {
-	const len = length(c, name, ctx);
-	if (len !== undefined) return $tuple(new UDim(len.pct, len.px), false);
-	if (fill) return $tuple(new UDim(1, 0), false);
-	return $tuple(new UDim(), true);
-}
-
-function automatic(x: boolean, y: boolean): Enum.AutomaticSize {
-	if (x && y) return Enum.AutomaticSize.XY;
-	if (x) return Enum.AutomaticSize.X;
-	if (y) return Enum.AutomaticSize.Y;
-	return Enum.AutomaticSize.None;
-}
-
-function sizeConstraint(c: Computed, ctx: LenContext, extraMinW = 0) {
-	const min = new Vector2(math.max(px(c, "min-width", ctx), extraMinW), px(c, "min-height", ctx));
-	const maxW = length(c, "max-width", ctx);
-	const maxH = length(c, "max-height", ctx);
-	if (min.X === 0 && min.Y === 0 && maxW === undefined && maxH === undefined) return undefined;
-	// shortcut: only pixel limits; percentage max sizes are ignored.
-	const max = new Vector2(maxW !== undefined && maxW.pct === 0 ? maxW.px : math.huge, maxH !== undefined && maxH.pct === 0 ? maxH.px : math.huge);
-	return <uisizeconstraint MinSize={min} MaxSize={max} />;
-}
-
-function flexItem(c: Computed, parent: ParentInfo, slotIndex: number) {
-	// CSS `margin: 0 auto` / `margin-inline: auto` centers a block or column item horizontally via UIFlexItem.ItemLineAlignment.Center.
-	const autoCenterX =
-		(parent.layout === "block" || parent.layout === "column") &&
-		prop(c, "margin-left") === "auto" &&
-		prop(c, "margin-right") === "auto";
-	if (parent.layout !== "row" && parent.layout !== "column") {
-		if (!autoCenterX) return undefined;
-		return <uiflexitem FlexMode={Enum.UIFlexMode.None} ItemLineAlignment={Enum.ItemLineAlignment.Center} />;
-	}
-	const gridFr = parent.grid !== undefined && !parent.grid.uniform ? (parent.grid.fr[slotIndex - 1] ?? 0) : 0;
-	const autoMarginPush = parent.layout === "row" && prop(c, "margin-left") === "auto" ? 1 : 0;
-	const grow = math.max(parseNumber(prop(c, "flex-grow") ?? "0") ?? 0, gridFr, autoMarginPush);
-	const ownAlign = alignment(prop(c, "align-self")) ?? (autoCenterX ? "center" : undefined);
-	const stretchSelf = prop(c, "align-self") === "stretch";
-	if (grow <= 0 && ownAlign === undefined && !stretchSelf) return undefined;
-	return (
-		<uiflexitem
-			FlexMode={grow > 0 ? Enum.UIFlexMode.Custom : Enum.UIFlexMode.None}
-			GrowRatio={grow}
-			ShrinkRatio={parseNumber(prop(c, "flex-shrink") ?? "1") ?? 1}
-			ItemLineAlignment={stretchSelf ? Enum.ItemLineAlignment.Stretch : ownAlign !== undefined ? LINE_ALIGN[ownAlign] : Enum.ItemLineAlignment.Automatic}
-		/>
-	);
-}
-
-function padding(top: number, right: number, bottom: number, left: number) {
-	if (top + right + bottom + left === 0) return undefined;
-	return (
-		<uipadding
-			PaddingTop={new UDim(0, top)}
-			PaddingRight={new UDim(0, right)}
-			PaddingBottom={new UDim(0, bottom)}
-			PaddingLeft={new UDim(0, left)}
-		/>
-	);
-}
-
-// ---------------------------------------------------------------- children
 
 /** Keeps SlotContext referentially stable when index/count/order are unchanged, so React.memo children bail out. */
 const SlotItem = memo(
@@ -709,8 +409,6 @@ export function renderRootChildren(children: HtmlNode) {
 	return renderChildren(children, (text, order) => <TextRun key={`text-${order}`} text={text} order={order} />);
 }
 
-// ---------------------------------------------------------------- the element
-
 /** Options of a <select>: its <option> children, including those inside <optgroup>. */
 function collectOptions(children: HtmlNode, out: OptionData[] = []): OptionData[] {
 	for (const child of flattenChildren(children)) {
@@ -724,146 +422,6 @@ function collectOptions(children: HtmlNode, out: OptionData[] = []): OptionData[
 	}
 	return out;
 }
-
-// ---------------------------------------------------------------- paint, position and pseudo-elements
-
-interface PaintKind {
-	hasText: boolean;
-	image: boolean;
-	/** Rendered as a CanvasGroup: opacity fades the whole subtree. */
-	group: boolean;
-	absolute: boolean;
-	ctx: LenContext;
-	/** Position and AnchorPoint from anchor positioning, which replace left/top. */
-	place?: [UDim2, Vector2];
-}
-
-/** Where an absolutely positioned box sits in its containing block: [Position, AnchorPoint]. */
-function placement(c: Computed, t: Transform): LuaTuple<[UDim2, Vector2]> {
-	const left = length(c, "left");
-	const right = length(c, "right");
-	const top = length(c, "top");
-	const bottom = length(c, "bottom");
-	let x = new UDim();
-	let ax = 0;
-	if (left !== undefined) x = new UDim(left.pct, left.px);
-	else if (right !== undefined) {
-		x = new UDim(1 - right.pct, -right.px);
-		ax = 1;
-	}
-	let y = new UDim();
-	let ay = 0;
-	if (top !== undefined) y = new UDim(top.pct, top.px);
-	else if (bottom !== undefined) {
-		y = new UDim(1 - bottom.pct, -bottom.px);
-		ay = 1;
-	}
-	// translate(-50%) moves by half the box's own size, which is what AnchorPoint does.
-	return $tuple(new UDim2(x.Scale, x.Offset + t.x.px, y.Scale, y.Offset + t.y.px), new Vector2(ax - t.x.pct, ay - t.y.pct));
-}
-
-/**
- * Where a modal dialog sits on the page: centered on an axis whose margins are auto (CSS: inset 0 + margin auto),
- * otherwise placed by top/right/bottom/left like any fixed box (a sheet pinned to one side).
- */
-function modalPlacement(c: Computed, t: Transform): LuaTuple<[UDim2, Vector2]> {
-	const [placed, anchor] = placement(c, t);
-	const autoX = prop(c, "margin-left") === "auto" && prop(c, "margin-right") === "auto";
-	const autoY = prop(c, "margin-top") === "auto" && prop(c, "margin-bottom") === "auto";
-	// A dialog that is not positioned (the old Hula <dialog open modal>) centers too.
-	const positioned = prop(c, "position") === "fixed" || prop(c, "position") === "absolute";
-	const centerX = autoX || !positioned;
-	const centerY = autoY || !positioned;
-	return $tuple(
-		new UDim2(centerX ? 0.5 : placed.X.Scale, placed.X.Offset, centerY ? 0.5 : placed.Y.Scale, placed.Y.Offset),
-		new Vector2(centerX ? 0.5 - t.x.pct : anchor.X, centerY ? 0.5 - t.y.pct : anchor.Y),
-	);
-}
-
-/** The instance properties that animate: colors, transparencies, rotation, and position for absolute boxes. */
-function paintOf(c: Computed, kind: PaintKind): Record<string, unknown> {
-	const opacity = opacityOf(c);
-	const own = kind.group ? 1 : opacity;
-	const background = colorOf(c, "background-color");
-	const out: Record<string, unknown> = {
-		BackgroundColor3: background?.[0] ?? new Color3(),
-		BackgroundTransparency: background !== undefined ? 1 - background[1] * own : 1,
-	};
-	if (kind.hasText) {
-		const [color, alpha] = colorOf(c, "color") ?? [new Color3(), 1];
-		out.TextColor3 = color;
-		out.TextTransparency = 1 - alpha * own;
-	}
-	if (kind.image) out.ImageTransparency = 1 - own;
-	if (kind.group) out.GroupTransparency = 1 - opacity;
-	const t = readTransform(c, kind.ctx);
-	out.Rotation = t.rotate;
-	if (kind.absolute) {
-		const [position, anchor] = kind.place ?? placement(c, t);
-		out.Position = position;
-		out.AnchorPoint = anchor;
-	}
-	return out;
-}
-
-/** The text a ::before / ::after box shows, or undefined when it has no box (content: none or normal). */
-function contentText(c: Computed, el: El): string | undefined {
-	const v = prop(c, "content");
-	if (v === undefined || v === "none" || v === "normal") return undefined;
-	let out = "";
-	for (const token of splitTop(v, " ")) {
-		const t = trim(token);
-		const [quoted] = t.match(`^["'](.*)["']$`);
-		if (quoted !== undefined) out += quoted as string;
-		else {
-			const [name] = t.match("^attr%(%s*([%w%-]+)%s*%)$");
-			if (name !== undefined) out += el.attrs.get(name as string) ?? "";
-		}
-	}
-	// Translate shadcn inline SVG data-URI marks (combobox selected check, dropdown check/radio) to crisp glyphs.
-	if (out === "") {
-		const bgImg = prop(c, "background-image") ?? "";
-		if (bgImg.find("data:image/svg+xml", 1, true)[0] !== undefined) {
-			if (bgImg.find("circle", 1, true)[0] !== undefined) return "●";
-			if (bgImg.find("path", 1, true)[0] !== undefined) return "√";
-		}
-	}
-	return out;
-}
-
-/** Pointer position inside a GUI object, in its own pixels. */
-function pointerEvent(host: GuiObject, value: string): HulaEvent {
-	let mouse = UserInputService.GetMouseLocation();
-	const gui = host.FindFirstAncestorWhichIsA("ScreenGui");
-	if (gui !== undefined && !gui.IgnoreGuiInset) mouse = mouse.sub(GuiService.GetGuiInset()[0]);
-	const event = makeEvent(value);
-	event.offsetX = mouse.X - host.AbsolutePosition.X;
-	event.offsetY = mouse.Y - host.AbsolutePosition.Y;
-	event.target.clientWidth = host.AbsoluteSize.X;
-	event.target.clientHeight = host.AbsoluteSize.Y;
-	return event;
-}
-
-/** A child instance (UIStroke, UIScale) whose properties transition like the element's own. */
-function AnimatedPart({
-	className,
-	values,
-	transitions,
-	children,
-}: {
-	className: string;
-	values: Record<string, unknown>;
-	transitions?: Transitions;
-	children?: React.ReactNode;
-}) {
-	const [host, setHost] = useState<Instance>();
-	const own: Record<string, unknown> = { ...values };
-	useAnimated(host, own, transitions, className);
-	own.ref = setHost; // a stable ref: a new callback each render would detach and reattach every time
-	return (React.createElement as unknown as (...args: unknown[]) => React.Element)(className, own, children);
-}
-
-// ---------------------------------------------------------------- the element
 
 function renderHtmlElementEntry(props: Props) {
 	const stats = useContext(StatsContext);
@@ -891,21 +449,14 @@ export function getHtmlTagComponent(tag: string): React.ComponentType<Props> {
 	return comp;
 }
 
-/** Render counters for HulaProvider's debug output. */
-export interface RenderStats {
-	renders: number;
-	seconds: number;
-}
-export const StatsContext = createContext<RenderStats | undefined>(undefined);
-
 function renderElement(given: Props) {
+	// 1. Overrides, refs, contexts, and core element state (fixed hook order across renders).
 	const [overrides, setOverrides] = useState<Overrides>(new Map());
 	const props = withOverrides(given, overrides);
 	const propsRef = useRef(props);
 	propsRef.current = props;
 	const givenRef = useRef(given);
 	givenRef.current = given;
-	// Compute class set once per render so handle.hasClass and makeEl share it (O(1) lookup vs 11 gmatch scans).
 	const classesNow = classSet(props);
 	const classesRef = useRef(classesNow);
 	classesRef.current = classesNow;
@@ -926,8 +477,10 @@ function renderElement(given: Props) {
 			hasClass: (cls) => classesRef.current.has(cls),
 		};
 	const handle = handleRef.current;
+
 	const groups = useContext(GroupsContext);
 	const closePopover = useContext(PopoverContext);
+	const closeDialog = useContext(DialogContext);
 	const doc = useContext(DocumentContext);
 	const parent = useContext(ParentContext);
 	if (doc === undefined || parent === undefined) error("Hula: HTML elements must be inside <HulaProvider>");
@@ -935,13 +488,13 @@ function renderElement(given: Props) {
 	const overlay = useContext(OverlayContext);
 	const toggleDetails = useContext(DetailsContext);
 	const containing = useContext(AbsoluteContext);
+
 	const tag = props.__tag;
 	const pseudo = props.__pseudo;
 	const inputType = (props.type ?? "text").lower();
 	const disabled = props.disabled === true;
 	const propValue = props.value !== undefined ? tostring(props.value) : undefined;
 
-	// Every hook runs on every render, whatever the tag, so React's hook order stays fixed.
 	const [ui, setUi] = useState(IDLE);
 	const [ownChecked, setOwnChecked] = useState(props.defaultChecked ?? props.checked ?? false);
 	const [ownOpen, setOwnOpen] = useState(props.open === true);
@@ -959,10 +512,8 @@ function renderElement(given: Props) {
 	const wasGroup = useRef(false);
 	const cursorIdRef = useRef<number>();
 	const randomNameRef = useRef<string>();
-	const wasVisibleRef = useRef(false);
-	const [exiting, setExiting] = useState(false);
-	const [, setAssetTick] = useState(0);
 	const set = (patch: Partial<UiState>) => setUi((s) => ({ ...s, ...patch }));
+
 	useEffect(() => {
 		mounted.current = true;
 		return () => {
@@ -975,6 +526,7 @@ function renderElement(given: Props) {
 		host.Name = randomNameRef.current;
 	}, [host, doc]);
 
+	// 2. Interactive behavior state, registrations, and popover/dialog lifecycle.
 	const isCheckable = tag === "input" && (inputType === "checkbox" || inputType === "radio");
 	const rawClass = tostring(props.class ?? props.className ?? "");
 	const isSwitch = isCheckable && (props.role === "switch" || ` ${rawClass} `.find(" switch ", 1, true)[0] !== undefined);
@@ -988,12 +540,9 @@ function renderElement(given: Props) {
 	openRef.current = open;
 	hostRef.current = host;
 	const attr = (name: string) => readAttr(props, name);
-	const closeDialog = useContext(DialogContext);
 
-	/** Opens or closes this dialog, popover or details. `asModal`: a dialog opened as with showModal(). */
 	const changeOpen = (upcoming: boolean, asModal = false) => {
 		if (upcoming === openRef.current) {
-			// Context menus re-invoked while already open need a re-render to move to the new cursor point.
 			if (upcoming) setMoved((n) => n + 1);
 			return;
 		}
@@ -1006,12 +555,11 @@ function renderElement(given: Props) {
 		if (group !== undefined) for (const close of group) close(changeOpen);
 		props.onToggle?.(makeEvent("", false, upcoming));
 	};
-	// An open attribute set later (open={state}) opens or closes it too.
 	useEffect(() => {
 		if (opens && !controlledOpen && props.open !== undefined && props.open !== openRef.current) changeOpen(props.open === true);
 	}, [props.open]);
-	const value = propValue ?? ownValue;
 
+	const value = propValue ?? ownValue;
 	const setChecked = (upcoming: boolean) => {
 		if (props.checked === undefined) setOwnChecked(upcoming);
 		props.onChange?.(makeEvent(propValue ?? "on", upcoming));
@@ -1028,21 +576,16 @@ function renderElement(given: Props) {
 		else props.onClick?.(makeEvent(value));
 	};
 
-	// <label for="id"> reaches this control through the document registry.
 	const activateRef = useRef(activate);
 	activateRef.current = activate;
-	useEffect(() => {
-		const id = props.id;
-		if (id === undefined || pseudo !== undefined) return;
-		const fn = () => activateRef.current();
-		doc.controls.set(id, fn);
-		return () => {
-			if (doc.controls.get(id) === fn) doc.controls.delete(id);
-		};
-	}, [doc, props.id, pseudo]);
+	const changeOpenRef = useRef(changeOpen);
+	changeOpenRef.current = changeOpen;
+	const closeSelfRef = useRef<() => void>();
+	if (closeSelfRef.current === undefined) closeSelfRef.current = () => changeOpenRef.current(false);
+	const toggleSelfRef = useRef<() => void>();
+	if (toggleSelfRef.current === undefined) toggleSelfRef.current = () => changeOpenRef.current(!openRef.current);
 
 	if (tag === "details") handle.setOpen = (upcoming) => changeOpen(upcoming);
-	// number-input.js calls stepUp() / stepDown(): one step, kept inside min and max.
 	if (tag === "input" && inputType === "number")
 		handle.step = (direction) => {
 			const stepSize = tonumber(props.step) ?? 1;
@@ -1056,134 +599,45 @@ function renderElement(given: Props) {
 			props.onChange?.(makeEvent(text));
 		};
 
-	// Every element with an id is reachable by scripts (a tab's aria-controls panel, a sidebar trigger's target).
-	useEffect(() => {
-		const id = props.id;
-		if (id === undefined || pseudo !== undefined) return;
-		doc.handles.set(id, handle);
-		return () => {
-			if (doc.handles.get(id) === handle) doc.handles.delete(id);
-		};
-	}, [doc, props.id, pseudo]);
-	const isSidebar = pseudo === undefined && handle.hasClass("app-sidebar");
-	useEffect(() => {
-		if (!isSidebar) return;
-		doc.sidebars.add(handle);
-		return () => {
-			doc.sidebars.delete(handle);
-		};
-	}, [doc, isSidebar]);
-	// Joining the nearest group of its kind: a tab its tab list, a toggle its toggle group...
-	useEffect(() => {
-		if (pseudo !== undefined) return;
-		const kind = memberKind(handle);
-		const group = kind !== undefined ? groups.get(kind) : undefined;
-		if (group === undefined) return;
-		group.members.add(handle);
-		return () => {
-			group.members.delete(handle);
-		};
-	}, [groups, pseudo]);
-	// The groups this element starts, merged over the ones it sits in. Stable, so members stay registered.
-	const ownGroups = useRef(new Map<string, Group>());
-	const startedKinds = pseudo === undefined ? groupKinds(handle) : [];
-	const childGroups = useMemo((): Groups => {
-		if (startedKinds.size() === 0) return groups;
-		const merged = new Map<string, Group>();
-		for (const [kind, group] of groups) merged.set(kind, group);
-		for (const kind of startedKinds) {
-			let group = ownGroups.current.get(kind);
-			if (group === undefined) {
-				group = { root: handle, members: new Set() };
-				ownGroups.current.set(kind, group);
-			}
-			merged.set(kind, group);
-		}
-		return merged;
-	}, [groups, startedKinds.join(",")]);
-
-	// Dialogs, popovers and details register by id so buttons elsewhere can open them.
-	const changeOpenRef = useRef(changeOpen);
-	changeOpenRef.current = changeOpen;
-	// Stable callbacks for PopoverContext / DialogContext / DetailsContext so React.memo subtrees never re-render on parent updates.
-	const closeSelfRef = useRef<() => void>();
-	if (closeSelfRef.current === undefined) closeSelfRef.current = () => changeOpenRef.current(false);
-	const toggleSelfRef = useRef<() => void>();
-	if (toggleSelfRef.current === undefined) toggleSelfRef.current = () => changeOpenRef.current(!openRef.current);
 	const autoPopover = isPopover && popoverMode === "auto";
-	useEffect(() => {
-		const id = props.id;
-		if (id === undefined || !opens) return;
-		const opener = {
-			set: (upcoming: boolean, asModal?: boolean) => changeOpenRef.current(upcoming, asModal),
-			isOpen: () => openRef.current,
-			host: () => hostRef.current,
-			auto: autoPopover,
-		};
-		doc.openers.set(id, opener);
-		return () => {
-			if (doc.openers.get(id) === opener) doc.openers.delete(id);
-		};
-	}, [doc, props.id, opens, autoPopover]);
+	const sinkGroups = useBehaviorRegistrations({
+		doc,
+		id: props.id,
+		name: props.name,
+		tag,
+		inputType,
+		pseudo,
+		opens,
+		autoPopover,
+		handle,
+		groups,
+		activateRef,
+		changeOpenRef,
+		openRef,
+		hostRef,
+		propValue,
+		propsChecked: props.checked,
+		onChange: props.onChange,
+		setChecked,
+		setOwnChecked,
+	});
 
-	// <details name="x"> is an exclusive group: opening one closes the rest.
-	useEffect(() => {
-		const name = props.name;
-		if (tag !== "details" || name === undefined || pseudo !== undefined) return;
-		let group = doc.detailsGroups.get(name);
-		if (group === undefined) {
-			group = new Set();
-			doc.detailsGroups.set(name, group);
-		}
-		const listener = (opened: unknown) => {
-			if (opened !== changeOpenRef.current && openRef.current) changeOpenRef.current(false);
-		};
-		group.add(listener);
-		return () => {
-			group!.delete(listener);
-			if (group!.size() === 0) doc.detailsGroups.delete(name);
-		};
-	}, [doc, tag, props.name, pseudo]);
-
-	// Light dismiss: an open auto popover closes on a click outside it; Escape closes it and modal dialogs.
 	const modalNow = tag === "dialog" && (props.modal === true || ownModal);
-	useEffect(() => {
-		if (!open || !opens) return;
-		const lightDismiss = isPopover && popoverMode === "auto";
-		// shadcn-html's alert-dialog.js blocks Escape; closedby="none" does natively.
-		const alertDialog = (props.class ?? "").find("alert-dialog", 1, true)[0] !== undefined;
-		const escapes = (lightDismiss || modalNow) && attr("closedby") !== "none" && !alertDialog;
-		if (!lightDismiss && !escapes) return;
-		const connection = UserInputService.InputBegan.Connect((input) => {
-			if (input.KeyCode === Enum.KeyCode.Escape) {
-				if (escapes) changeOpen(false);
-				return;
-			}
-			const kind = input.UserInputType;
-			if (!lightDismiss || (kind !== Enum.UserInputType.MouseButton1 && kind !== Enum.UserInputType.Touch)) return;
-			const point = new Vector2(input.Position.X, input.Position.Y);
-			if (inside(hostRef.current, point)) return;
-			if (props.id !== undefined && inside(doc.invokers.get(props.id), point)) return; // its button toggles it itself
-			for (const [, other] of doc.openers)
-				if (other.auto && other.isOpen() && other.host() !== hostRef.current && inside(other.host(), point)) return;
-			changeOpen(false);
-		});
-		return () => connection.Disconnect();
-	}, [open, modalNow]);
+	usePopoverAndExitLifecycle({
+		doc,
+		id: props.id,
+		classAttr: props.class,
+		closedby: attr("closedby"),
+		open,
+		opens,
+		isPopover,
+		popoverMode,
+		modalNow,
+		hostRef,
+		changeOpen,
+		bumpMoved: () => setMoved((n) => n + 1),
+	});
 
-	// An anchored popover follows its button when that moves (scrolling, layout changes).
-	useEffect(() => {
-		if (!open || !isPopover || props.id === undefined) return;
-		const anchor = doc.invokers.get(props.id);
-		if (anchor === undefined) return;
-		const bump = () => setMoved((n) => n + 1);
-		const connections = [anchor.GetPropertyChangedSignal("AbsolutePosition").Connect(bump), anchor.GetPropertyChangedSignal("AbsoluteSize").Connect(bump)];
-		return () => {
-			for (const connection of connections) connection.Disconnect();
-		};
-	}, [open]);
-
-	/** popovertarget, commandfor and shadcn-html's trigger attributes. */
 	const invoke = (from: GuiObject | undefined) => {
 		const ask = invocation(attr);
 		if (ask === undefined) return;
@@ -1192,7 +646,6 @@ function renderElement(given: Props) {
 		if (from !== undefined) doc.invokers.set(ask.target, from);
 		doc.points.delete(ask.target);
 		const upcoming = ask.action === "toggle" ? !target.isOpen() : ask.action !== "hide";
-		// One auto popover at a time, unless the new one opens from inside an open one (a submenu).
 		if (upcoming && target.auto)
 			for (const [, other] of doc.openers) {
 				const otherHost = other.host();
@@ -1209,30 +662,9 @@ function renderElement(given: Props) {
 		if (input.UserInputType !== Enum.UserInputType.MouseButton2 || attr("data-context-menu") === undefined) return;
 		contextMenu(handle, doc, new Vector2(input.Position.X, input.Position.Y));
 	};
-	const sinkGroups = childGroups;
 	const closes = pseudo === undefined && closeDialog !== undefined && closesDialog(attr);
 
-	// Radios with the same name: picking one tells the others.
-	useEffect(() => {
-		const name = props.name;
-		if (!(tag === "input" && inputType === "radio") || name === undefined || pseudo !== undefined) return;
-		let group = doc.radios.get(name);
-		if (group === undefined) {
-			group = new Set();
-			doc.radios.set(name, group);
-		}
-		const mine = propValue ?? "on";
-		const listener = (picked: string) => {
-			if (picked === mine) setChecked(true);
-			else if (props.checked === undefined) setOwnChecked(false);
-		};
-		group.add(listener);
-		return () => {
-			group!.delete(listener);
-			if (group!.size() === 0) doc.radios.delete(name);
-		};
-	}, [tag, inputType, props.name, propValue, props.checked, props.onChange]);
-
+	// 3. CSS cascade, visibility/exit transition, and host subscriptions.
 	const live = new Map<string, boolean>();
 	if (isCheckable) live.set("checked", checked);
 	if (opens) live.set("open", open);
@@ -1248,12 +680,10 @@ function renderElement(given: Props) {
 	const pseudoText = pseudo !== undefined ? contentText(c, el) : undefined;
 	const position = prop(c, "position") ?? "static";
 	const absolute = position === "absolute" || position === "fixed";
-	// Where an absolute box mounts; undefined while that layer is not ready yet.
 	const target = position === "fixed" || containing === undefined ? overlay : containing.layer;
 	const ctx: LenContext = { em: c.fontSize, rem: 16, vw: doc.viewport.X, vh: doc.viewport.Y };
 	const transitions = readTransitions(c);
 
-	// Exit animation for display: none on popovers/dialogs or transition-behavior: allow-discrete.
 	const wantsHide = display === "none" || (pseudo !== undefined && pseudoText === undefined) || (absolute && target === undefined);
 	const allowDiscrete =
 		prop(c, "transition-behavior") === "allow-discrete" || (opens && transitions !== undefined && transitions.has("opacity"));
@@ -1262,90 +692,33 @@ function renderElement(given: Props) {
 		for (const [, tw] of transitions) exitDuration = math.max(exitDuration, tw.Time);
 		exitDuration = math.min(exitDuration, 0.35);
 	}
-	useEffect(() => {
-		if (!wantsHide) {
-			wasVisibleRef.current = true;
-			if (exiting) setExiting(false);
-			return;
-		}
-		if (wasVisibleRef.current && exitDuration > 0 && !(absolute && target === undefined)) {
-			wasVisibleRef.current = false;
-			setExiting(true);
-			const timer = task.delay(exitDuration, () => setExiting(false));
-			return () => task.cancel(timer);
-		}
-		wasVisibleRef.current = false;
-	}, [wantsHide, exitDuration]);
-
+	const exiting = useExitTransition(wantsHide, exitDuration, absolute && target === undefined);
 	useSticky(host, !wantsHide && position === "sticky", px(c, "top", ctx), doc.scale);
 
-	// Subscribe to async Iconify PNG / inline SVG / remote <img> / 9-slice shadow custom-asset downloads.
 	const svgIconName = pseudo === undefined && tag === "svg" ? (readAttr(props, "data-icon") ?? readAttr(props, "aria-label")) : undefined;
 	const inlineSvgMarkup = pseudo === undefined && tag === "svg" ? readAttr(props, "data-svg") : undefined;
 	const imgSrc = pseudo === undefined && tag === "img" ? props.src : undefined;
-	const isNativeSelect = pseudo === undefined && tag === "select";
-	const asyncAssetKey =
-		svgIconName ??
-		(inlineSvgMarkup !== undefined ? `svg:${inlineSvgMarkup}` : undefined) ??
-		(imgSrc !== undefined && (imgSrc.sub(1, 8) === "https://" || imgSrc.sub(1, 7) === "http://") ? imgSrc : undefined);
-	useEffect(() => {
-		if (isNativeSelect) {
-			const u1 = doc.icons.subscribe("chevron-down", () => setAssetTick((n) => n + 1));
-			const u2 = doc.icons.subscribe("check", () => setAssetTick((n) => n + 1));
-			return () => {
-				u1();
-				u2();
-			};
-		}
-		if (asyncAssetKey === undefined) return;
-		if (inlineSvgMarkup !== undefined) {
-			// Subscribe by exact hash key generated inside IconRegistry
-			let h = 5381;
-			const payload = `128:${inlineSvgMarkup}`;
-			for (let i = 1; i <= payload.size(); i++) h = (h * 33 + string.byte(payload, i)[0]) % 2147483647;
-			return doc.icons.subscribe(`svg:${string.format("%x", h)}`, () => setAssetTick((n) => n + 1));
-		}
-		return doc.icons.subscribe(asyncAssetKey, () => setAssetTick((n) => n + 1));
-	}, [doc, asyncAssetKey, inlineSvgMarkup, isNativeSelect]);
-
-	// Register ScrollingFrames with ScrollManager for strict cursor-based scroll isolation.
-	useEffect(() => {
-		if (host === undefined || !host.IsA("ScrollingFrame")) return;
-		doc.scroll.register(host);
-		return () => doc.scroll.unregister(host);
-	}, [doc, host]);
-
-	// Register named elements (id / data-component / data-hula-id) with PresenceManager for live AI cursors & highlights.
-	const presenceId = props.id;
-	const presenceComp = props["data-component"] as string | undefined;
-	const presenceHulaId = props["data-hula-id"] as string | undefined;
-	useEffect(() => {
-		if (host === undefined || pseudo !== undefined) return;
-		const keys: string[] = [];
-		if (presenceId !== undefined && presenceId !== "") keys.push(presenceId);
-		if (presenceComp !== undefined && presenceComp !== "") keys.push(presenceComp);
-		if (presenceHulaId !== undefined && presenceHulaId !== "") keys.push(presenceHulaId);
-		if (keys.size() === 0) return;
-		for (const k of keys) doc.presence.registerTarget(k, host);
-		return () => {
-			for (const k of keys) doc.presence.unregisterTarget(k, host);
-		};
-	}, [doc, host, pseudo, presenceId, presenceComp, presenceHulaId]);
-
-	// Sync CSS cursor if this element is currently hovered.
 	const rawCursor = prop(c, "cursor");
-	useEffect(() => {
-		if (cursorIdRef.current !== undefined && rawCursor !== undefined) doc.cursor.update(cursorIdRef.current, rawCursor);
-	}, [doc, rawCursor]);
-
-	// Experimental CSS backdrop-filter: blur(Npx) registration (zero-cost when doc.blur is disabled).
 	const backdropBlurPx =
 		!wantsHide && pseudo === undefined ? parseBackdropBlur(prop(c, "backdrop-filter") ?? prop(c, "-webkit-backdrop-filter"), ctx) : 0;
 	const blurCornerPx = backdropBlurPx > 0 ? parseCornerRadii(c, ctx).maxPx : 0;
-	useEffect(() => {
-		if (host === undefined || backdropBlurPx <= 0) return;
-		return doc.blur.register(host, backdropBlurPx, blurCornerPx);
-	}, [doc, host, backdropBlurPx, blurCornerPx]);
+
+	useHostSubscriptions({
+		doc,
+		host,
+		pseudo,
+		svgIconName,
+		inlineSvgMarkup,
+		imgSrc,
+		isNativeSelect: pseudo === undefined && tag === "select",
+		presenceId: props.id,
+		presenceComp: props["data-component"] as string | undefined,
+		presenceHulaId: props["data-hula-id"] as string | undefined,
+		rawCursor,
+		cursorIdRef,
+		backdropBlurPx,
+		blurCornerPx,
+	});
 
 	if (wantsHide && !exiting) {
 		useAnimated(undefined, {}, undefined, "none");
@@ -1354,7 +727,7 @@ function renderElement(given: Props) {
 		return undefined;
 	}
 
-	// Which children show: a closed <details> shows only its <summary>; <select> draws its options itself.
+	// 4. Children, pseudo-elements, host class, layout, sizing, and paint resolution.
 	let shownChildren: HtmlNode = pseudo !== undefined ? (pseudoText !== "" ? pseudoText : undefined) : props.children;
 	if (tag === "details" && !open) {
 		const summaries: defined[] = [];
@@ -1373,14 +746,12 @@ function renderElement(given: Props) {
 	for (const child of children) if (!isText(child)) textOnly = false;
 	let ownText = textOnly ? transformText(c, children.map((t) => tostring(t)).join("")) : "";
 
-	// Markers: list items and summaries.
 	const marker =
 		native && (display === "list-item" || tag === "summary")
 			? markerText(prop(c, "list-style-type") ?? (tag === "summary" ? (open ? "disclosure-open" : "disclosure-closed") : undefined), slot.index)
 			: undefined;
 	const appearanceNone = prop(c, "appearance") === "none";
 	if (native && tag === "select") {
-		// Render selected label (fill width) + IconRegistry chevron-down icon (flush-right) inside the button.
 		ownText = "";
 		textOnly = true;
 	} else if (native && isCheckable) {
@@ -1390,7 +761,6 @@ function renderElement(given: Props) {
 		textOnly = true;
 	}
 
-	// ::before and ::after. Absolute ones mount in a layer; in-flow ones join the text or the children.
 	const pseudoNodes: React.Element[] = [];
 	const flowPseudo: Partial<Record<"before" | "after", React.Element>> = {};
 	if (native && doc.engine.mayHavePseudo(el) && !(isCheckable && inputType === "checkbox" && !isSwitch)) {
@@ -1407,7 +777,6 @@ function renderElement(given: Props) {
 	}
 	if (marker !== undefined && textOnly) ownText = `${marker} ${ownText}`;
 
-	// <svg> icon resolution via IconRegistry (custom inline SVG, Iconify PNG via getcustomasset, or glyph fallback).
 	const inlineSvgAsset = native && tag === "svg" && inlineSvgMarkup !== undefined ? doc.icons.resolveInlineSvg(inlineSvgMarkup, 128) : undefined;
 	const svgIcon =
 		inlineSvgAsset !== undefined
@@ -1423,7 +792,6 @@ function renderElement(given: Props) {
 		textOnly = true;
 	}
 
-	// What this element is in Roblox.
 	const isTextBox = native && ((tag === "input" && !isCheckable && !isRange) || tag === "textarea");
 	const labelFor = native && tag === "label" ? (props.htmlFor ?? props.for) : undefined;
 	const isButton =
@@ -1438,209 +806,86 @@ function renderElement(given: Props) {
 			invokes ||
 			closes ||
 			scripted);
-	const overflow = prop(c, "overflow-y") ?? prop(c, "overflow");
-	const scrolls = overflow === "auto" || overflow === "scroll";
 
-	// Motion & rounded clipping (supports uniform & per-corner border-radius).
-	const cornerRadii = parseCornerRadii(c, ctx);
-	const cornerRadius = cornerRadii.udim;
-	const clipsRound =
-		!scrolls &&
-		tag !== "progress" &&
-		tag !== "meter" &&
-		(overflow === "hidden" || overflow === "clip") &&
-		cornerRadii.isPill;
 	const opacity = exiting ? 0 : opacityOf(c);
 	const startC = !mounted.current && doc.engine.hasStartingStyles ? doc.engine.compute(el, parent.computed, props.style, true) : undefined;
 	const animation = readAnimation(c);
 	const stops = animation !== undefined ? doc.engine.keyframes(animation.name) : undefined;
-	let fades = opacity < 1 || transitions?.has("opacity") === true || (startC !== undefined && opacityOf(startC) !== opacity);
-	if (stops !== undefined) for (const stop of stops) for (const d of stop.decls) if (d.prop === "opacity") fades = true;
-	const containerClass = scrolls ? "ScrollingFrame" : "Frame";
-	// Full-width / sheet / large (>900px) surfaces exceed Roblox's 1024px CanvasGroup texture budget and render blurry; keep them native Frames.
-	const largeSurface =
-		el.classes.has("sheet") ||
-		prop(c, "width") === "100%" ||
-		prop(c, "height") === "100%" ||
-		(host !== undefined && (host.AbsoluteSize.X > 900 || host.AbsoluteSize.Y > 900));
-	if (largeSurface) wasGroup.current = false;
-	else if ((fades || clipsRound) && !textOnly && !isTextBox && containerClass === "Frame") wasGroup.current = true;
-	// TextBox renders inside an outer Frame wrapper (UIPadding on TextBox directly breaks Roblox's caret alignment).
-	const className = isTextBox
-		? "Frame"
-		: (native && tag === "img") || svgIcon?.kind === "image"
-			? "ImageLabel"
-			: isButton
-				? "TextButton"
-				: textOnly
-					? "TextLabel"
-					: containerClass === "Frame" && wasGroup.current
-						? "CanvasGroup"
-						: containerClass;
-	const hasText = className === "TextLabel" || className === "TextButton";
+	let hasOpacityKeyframe = false;
+	if (stops !== undefined) for (const stop of stops) for (const d of stop.decls) if (d.prop === "opacity") hasOpacityKeyframe = true;
+
+	const { cornerRadii, cornerRadius, clipsRound, className, hasText, overflow } = resolveHostClassName({
+		c,
+		el,
+		ctx,
+		tag,
+		native,
+		isTextBox,
+		isButton,
+		textOnly,
+		svgImage: svgIcon?.kind === "image",
+		opacity,
+		transitions,
+		startC,
+		hasOpacityKeyframe,
+		host,
+		wasGroupRef: wasGroup,
+	});
+
 	const anchor = isPopover && open && props.id !== undefined ? doc.invokers.get(props.id) : undefined;
 	const point = isPopover && open && props.id !== undefined ? doc.points.get(props.id) : undefined;
-	const placedModal = native && modalNow && open && overlay !== undefined;
-	const place = placedModal
+	const modal = native && modalNow && open && overlay !== undefined;
+	const place = modal
 		? modalPlacement(c, readTransform(c, ctx))
 		: point !== undefined && overlay !== undefined && absolute
 			? pointPlacement(point, overlay, doc.scale)
 			: anchor !== undefined && overlay !== undefined && absolute
 				? anchorPlacement(c, readTransform(c, ctx), anchor, overlay, host?.AbsoluteSize, doc.scale)
 				: undefined;
-	// A modal dialog is placed like an absolute box (its own Position), whatever its CSS position.
 	const kind: PaintKind = {
 		hasText,
 		image: className === "ImageLabel",
 		group: className === "CanvasGroup",
-		absolute: absolute || placedModal,
+		absolute: absolute || modal,
 		ctx,
 		place,
 	};
 
-	// Children layout.
-	const grid = isGrid(display) ? parseGridColumns(prop(c, "grid-template-columns")) : undefined;
-	let layout: Layout = "block";
-	if (isFlex(display)) layout = (prop(c, "flex-direction") ?? "row").sub(1, 6) === "column" ? "column" : "row";
-	else if (grid !== undefined) layout = "row";
-	else if (!textOnly) {
-		let allInline = children.size() > 0;
-		for (const child of children) {
-			if (isText(child)) continue;
-			if (!isHtmlChild(child)) {
-				allInline = false;
-				break;
-			}
-			const childEl = makeEl(child.props.__tag, child.props, el, { index: 1, count: 1, order: 0 }, IDLE);
-			const childStyle = doc.engine.compute(childEl, c, child.props.style);
-			const childDisplay = prop(childStyle, "display") ?? "inline";
-			const childPosition = prop(childStyle, "position");
-			if (childPosition === "absolute" || childPosition === "fixed") continue;
-			if (childDisplay !== "none" && !isInlineLevel(childDisplay)) {
-				allInline = false;
-				break;
-			}
-		}
-		if (allInline) layout = "inline";
-	}
-	const alignItems = prop(c, "align-items") ?? "normal";
-	const stretchNow = alignItems === "normal" || alignItems === "stretch";
-	const gridGapNow = grid !== undefined ? px(c, "column-gap", ctx) : undefined;
+	const { grid, layout, stretchNow, gridGapNow } = resolveChildLayout({
+		display,
+		c,
+		ctx,
+		textOnly,
+		children,
+		el,
+		engine: doc.engine,
+		isTextChild: isText,
+		getHtmlChildProps: (child) => {
+			if (!isHtmlChild(child)) return undefined;
+			return {
+				tag: child.props.__tag,
+				style: child.props.style,
+				buildEl: () => makeEl(child.props.__tag, child.props, el, { index: 1, count: 1, order: 0 }, IDLE),
+			};
+		},
+	});
 
-	// Size. "auto" width fills the parent for block-level boxes in block flow and stretched flex columns.
-	const modal = native && modalNow && open && overlay !== undefined;
-	const alignSelf = alignment(prop(c, "align-self"));
-	// Flex items are blockified, so a stretching column fills them whatever their display.
-	const stretched = parent.layout === "column" && ((parent.stretch && alignSelf === undefined) || prop(c, "align-self") === "stretch");
-	// Filling a parent that sizes to its content would feed back in Roblox (each grows the other without bound).
-	// shortcut: such children size to their own content instead of the widest sibling; fine for text, upgrade if a shrink-wrapped column needs equal-width items.
-	const fillWidth =
-		!modal &&
-		!absolute &&
-		tag !== "br" &&
-		!parent.autoWidth &&
-		(stretched || (parent.layout === "block" && !isInlineLevel(display)));
-	const xAxis = axis(c, "width", fillWidth || tag === "br", ctx);
-	const yAxis = axis(c, "height", false, ctx);
-	let width = xAxis[0];
-	let autoX = xAxis[1];
-	let height = yAxis[0];
-	let sizesToContent = yAxis[1];
-	// CSS flex-basis sets the main-axis size when width/height is auto (e.g. .carousel-slide { flex: 0 0 100% }, td/th { flex: 1 }).
-	const basis = length(c, "flex-basis", ctx);
-	if (basis !== undefined) {
-		if (parent.layout === "row" && autoX && !parent.autoWidth) {
-			width = new UDim(basis.pct, basis.px);
-			autoX = false;
-		} else if (parent.layout === "column" && sizesToContent && !parent.autoHeight) {
-			height = new UDim(basis.pct, basis.px);
-			sizesToContent = false;
-		}
-	}
-	// Roblox GUI Invariant #1: never emit a scale-sized width or height inside an AutomaticSize parent —
-	// it feeds back infinitely (1500px+ popovers on X, 30,000px+ infinite scroll on Y like .image > img { height: 100% }).
-	let stretchedInAutoWidth = false;
-	if (!absolute && !modal && parent.autoWidth && width.Scale > 0) {
-		if (width.Scale >= 0.99) stretchedInAutoWidth = true;
-		width = new UDim(0, width.Offset);
-		autoX = true;
-	}
-	const aspectRatio = parseAspectRatio(prop(c, "aspect-ratio")) ?? parseAspectRatio(prop(parent.computed, "aspect-ratio"));
-	if (!absolute && !modal && parent.autoHeight && height.Scale > 0) {
-		if (tag === "img" && height.Offset === 0) {
-			const refW = !autoX && width.Scale === 0 && width.Offset > 0 ? width.Offset : (parent.pxWidth ?? 160);
-			height = new UDim(0, math.max(math.round(refW / (aspectRatio ?? 1)), 16));
-			sizesToContent = false;
-		} else {
-			height = new UDim(0, height.Offset);
-			sizesToContent = true;
-		}
-	}
-	// Resolve CSS `aspect-ratio` into explicit pixel height when width is known in pixels and height is auto.
-	if (sizesToContent && aspectRatio !== undefined && !autoX && width.Scale === 0 && width.Offset > 0) {
-		height = new UDim(0, math.max(math.round(width.Offset / aspectRatio), 1));
-		sizesToContent = false;
-	}
-	// CSS Anchor Positioning: width: anchor-size(width) / height: anchor-size(height).
-	if (anchor !== undefined) {
-		const wRaw = prop(c, "width") ?? "";
-		const hRaw = prop(c, "height") ?? "";
-		if (autoX && wRaw.find("anchor-size(", 1, true)[0] !== undefined) {
-			const pxW = math.round((wRaw.find("height", 1, true)[0] !== undefined ? anchor.AbsoluteSize.Y : anchor.AbsoluteSize.X) / doc.scale);
-			width = new UDim(0, pxW);
-			autoX = false;
-		}
-		if (sizesToContent && hRaw.find("anchor-size(", 1, true)[0] !== undefined) {
-			const pxH = math.round((hRaw.find("width", 1, true)[0] !== undefined ? anchor.AbsoluteSize.X : anchor.AbsoluteSize.Y) / doc.scale);
-			height = new UDim(0, pxH);
-			sizesToContent = false;
-		}
-	}
-	// Uniform multi-column CSS Grid (e.g. repeat(3, 1fr)): divide row width evenly minus column gaps.
-	if (autoX && !absolute && !modal && parent.grid !== undefined && parent.grid.uniform && parent.grid.columns > 1 && !parent.autoWidth) {
-		const cols = parent.grid.columns;
-		const gap = parent.gridGap ?? 0;
-		width = new UDim(1 / cols, -math.ceil((gap * (cols - 1)) / cols));
-		autoX = false;
-	}
-	if (absolute) {
-		// left + right (or top + bottom) with an auto size stretch the box between them —
-		// UNLESS opposing margins are `auto` (CSS `inset: 0; margin: auto` centers a content-sized dialog).
-		const l = length(c, "left", ctx);
-		const r = length(c, "right", ctx);
-		const t = length(c, "top", ctx);
-		const b = length(c, "bottom", ctx);
-		const autoMarginX = prop(c, "margin-left") === "auto" && prop(c, "margin-right") === "auto";
-		const autoMarginY = prop(c, "margin-top") === "auto" && prop(c, "margin-bottom") === "auto";
-		if (autoX && !autoMarginX && l !== undefined && r !== undefined) {
-			width = new UDim(1 - l.pct - r.pct, -l.px - r.px);
-			autoX = false;
-		}
-		if (sizesToContent && !autoMarginY && t !== undefined && b !== undefined) {
-			height = new UDim(1 - t.pct - b.pct, -t.px - b.px);
-			sizesToContent = false;
-		}
-	}
-	// A flex-grown scroll container keeps its flex height; a standalone height:auto + max-height ScrollingFrame
-	// (e.g. .combobox-listbox) uses AutomaticSize.Y capped by UISizeConstraint.MaxSize.Y so it isn't 0px tall.
-	const flexGrowsY = parent.layout === "column" && (parseNumber(prop(c, "flex-grow") ?? "0") ?? 0) > 0;
-	const autoY = sizesToContent && (className !== "ScrollingFrame" || (!flexGrowsY && length(c, "max-height", ctx) !== undefined));
+	const { width, height, autoX, autoY, stretchedInAutoWidth } = computeBoxSize({
+		c,
+		parent,
+		ctx,
+		tag,
+		display,
+		className,
+		absolute,
+		modal,
+		anchor,
+		docScale: doc.scale,
+	});
 
-	// Paint.
 	const background = colorOf(c, "background-color");
 	const currentColor = colorOf(c, "color");
-	// Four equal sides are a UIStroke; anything else is drawn as lines in the element's layer.
-	const sideWidths = SIDES.map((side) => sideWidth(c, side));
-	const sideColors = SIDES.map((side) => colorOf(c, `border-${side}-color`) ?? currentColor);
-	let uniform = true;
-	for (let i = 1; i < 4; i++) {
-		const [a, b] = [sideColors[i], sideColors[0]];
-		if (sideWidths[i] !== sideWidths[0] || a?.[0] !== b?.[0] || a?.[1] !== b?.[1]) uniform = false;
-	}
-	const stroke = uniform ? sideWidths[0] : 0;
-	const strokeColor = sideColors[0];
-	let sideLines = false;
-	if (!uniform) for (const w of sideWidths) if (w > 0) sideLines = true;
+	const { sideWidths, sideColors, uniform, stroke, strokeColor, sideLines } = computeBorderStyle(c, currentColor);
 	const shadows = parseBoxShadow(prop(c, "box-shadow"), ctx, currentColor);
 	const outline = parseOutline(c, ctx, currentColor);
 	const focusRing: OutlineSpec | undefined =
@@ -1669,7 +914,6 @@ function renderElement(given: Props) {
 		prop(c, "overflow-y") === "hidden" ||
 		prop(c, "overflow-y") === "clip";
 
-	// Referentially stable ParentInfo so React.memo children bail out when parent style/layout didn't change.
 	const pxWidthNow = !autoX && width.Scale === 0 && width.Offset > 0 ? width.Offset : undefined;
 	const ownMinW = px(c, "min-width", ctx);
 	const effectiveMinW = ownMinW > 0 ? ownMinW : (parent.minInnerWidth ?? 0);
@@ -1705,6 +949,7 @@ function renderElement(given: Props) {
 					grid,
 					gridGap: gridGapNow,
 				});
+
 	const autoAny = autoX || autoY;
 	const nativeShadowOk = supportsNativeUIShadow();
 	const nativeCornerOk = supportsNativeIndividualCorners();
@@ -1713,17 +958,11 @@ function renderElement(given: Props) {
 	const hasMixedCorners =
 		!nativeCornerOk && !cornerRadii.uniform && cornerRadii.maxPx > 0 && !cornerRadii.isPill && background !== undefined && background[1] > 0;
 	const shadowAsset = hasDrops ? doc.icons.resolveShadowAsset() : undefined;
-	// Text-only boxes (like .tooltip) only need a positioned layer when they actually have absolute ::before/::after pseudos
-	// (e.g. .switch::after thumb, .radio:checked::after dot, .dropdown-check::before checkmark).
 	const hasAbsPseudo = pseudoNodes.size() > 0;
 	const needsPosLayer = (positioned && !textOnly && !isTextBox) || hasAbsPseudo;
 	const layered = needsPosLayer || sideLines || hasDrops || hasInsets || hasMixedCorners;
-	// When autoAny is true, AbsoluteLayer mounts OUTSIDE host (as a sibling in the wrapper) so it can NEVER feed back into AutomaticSize.
-	// Text-only items without sideLines (like .dropdown-check) mount AbsoluteLayer internally with inset-clamped offset pixels so HorizontalFlex.Fill stretches the TextButton directly.
 	const externalLayer = layered && autoAny && !modal && !absolute && !(textOnly && !sideLines);
 	const internalLayer = layered && !externalLayer;
-	// Roblox UIGradient on TextButton/TextLabel tints TextColor3 as well as BackgroundColor3;
-	// hoist linear-gradient backgrounds for text-bearing boxes onto a sibling Frame behind host (ZIndex = 0).
 	const externalGrad = bgGradient !== undefined && hasText && !modal && !absolute;
 	const wrapped = !modal && !absolute && (hasMargin || externalLayer || externalGrad);
 
@@ -1731,6 +970,7 @@ function renderElement(given: Props) {
 	const cssOrder = cssOrderRaw !== undefined ? parseNumber(cssOrderRaw) : undefined;
 	const effectiveOrder = cssOrder !== undefined ? math.floor(cssOrder) : slot.order;
 
+	// 5. Build Roblox instance props, motion hooks, decorations, children, and wrapper.
 	const instanceProps: Record<string, unknown> = {
 		Size: wrapped ? new UDim2(autoX ? 0 : 1, 0, autoY ? 0 : 1, 0) : new UDim2(width, height),
 		AutomaticSize: automatic(autoX, autoY),
@@ -1739,9 +979,8 @@ function renderElement(given: Props) {
 		Visible: prop(c, "visibility") !== "hidden",
 		LayoutOrder: wrapped ? 0 : effectiveOrder,
 		ZIndex: zIndex !== undefined ? math.clamp(math.floor(zIndex) + 1, 1, 1000) : 1,
-		ref: setHost, // stable, so React does not detach and reattach it on every render
+		ref: setHost,
 		Event: {
-			// Hover is state only for elements a :hover rule can match; for the rest a re-render would be wasted.
 			MouseEnter: (rbx: GuiObject) => {
 				if (rbx.IsA("ScrollingFrame")) doc.scroll.enter(rbx);
 				if (pointerNone) return;
@@ -1754,8 +993,8 @@ function renderElement(given: Props) {
 				if (tooltipTrigger) tooltipHover(handle, doc, rbx, true);
 				if (invokes && handle.hasClass("nav-menu-trigger")) {
 					const ask = invocation(attr);
-					const target = ask !== undefined ? doc.openers.get(ask.target) : undefined;
-					if (target !== undefined && !target.isOpen()) invoke(rbx);
+					const openTarget = ask !== undefined ? doc.openers.get(ask.target) : undefined;
+					if (openTarget !== undefined && !openTarget.isOpen()) invoke(rbx);
 				}
 				props.onMouseEnter?.(pointerEvent(rbx, value ?? ""));
 			},
@@ -1772,9 +1011,9 @@ function renderElement(given: Props) {
 			InputBegan: attr("data-context-menu") !== undefined && !pointerNone ? (_: GuiObject, input: InputObject) => rightClick(input) : undefined,
 		},
 	};
-	if (pointerNone) assign(instanceProps, { Active: false, Selectable: false });
+	if (pointerNone) assignProps(instanceProps, { Active: false, Selectable: false });
 	if (className === "ScrollingFrame") {
-		assign(instanceProps, {
+		assignProps(instanceProps, {
 			ClipsDescendants: true,
 			CanvasSize: new UDim2(),
 			AutomaticCanvasSize: Enum.AutomaticSize.Y,
@@ -1785,8 +1024,7 @@ function renderElement(given: Props) {
 			VerticalScrollBarInset: Enum.ScrollBarInset.ScrollBar,
 		});
 	}
-	if (modal || isRange) assign(instanceProps, { Active: true });
-
+	if (modal || isRange) assignProps(instanceProps, { Active: true });
 	if (hasText) {
 		const wrap =
 			(!autoX || length(c, "max-width", ctx) !== undefined) &&
@@ -1794,16 +1032,15 @@ function renderElement(given: Props) {
 			prop(c, "white-space") !== "pre";
 		const pushRight = parent.layout === "row" && prop(c, "margin-left") === "auto";
 		const truncate = prop(c, "text-overflow") === "ellipsis" ? Enum.TextTruncate.AtEnd : Enum.TextTruncate.None;
-		assign(instanceProps, textProps(c, doc, opacity), {
+		assignProps(instanceProps, textProps(c, doc, opacity), {
 			TextXAlignment: isCheckable || svgIcon !== undefined ? Enum.TextXAlignment.Center : pushRight ? Enum.TextXAlignment.Right : textAlignment(c, display),
 			TextWrapped: wrap,
 			TextTruncate: truncate,
 		});
 	}
-	assign(instanceProps, paintOf(c, kind));
+	assignProps(instanceProps, paintOf(c, kind));
 	if (bgGradient !== undefined && !exiting) {
 		if (externalGrad) {
-			// Sibling BgGradientLayer at ZIndex=0 paints the gradient behind host so TextColor3 stays untinted.
 			instanceProps.BackgroundTransparency = 1;
 		} else if (!hasText) {
 			instanceProps.BackgroundColor3 = new Color3(1, 1, 1);
@@ -1819,11 +1056,11 @@ function renderElement(given: Props) {
 	}
 	if (className === "TextButton" || className === "TextLabel") {
 		const [shown, rich] = decorateText(ownText, prop(c, "text-decoration-line"));
-		assign(instanceProps, { Text: shown, RichText: rich });
+		assignProps(instanceProps, { Text: shown, RichText: rich });
 	}
 	if (className === "TextButton") {
-		assign(instanceProps, { AutoButtonColor: false, Active: !disabled, Selectable: !disabled });
-		assign(instanceProps.Event as Record<string, unknown>, {
+		assignProps(instanceProps, { AutoButtonColor: false, Active: !disabled, Selectable: !disabled });
+		assignProps(instanceProps.Event as Record<string, unknown>, {
 			Activated: () => {
 				if (disabled) return;
 				if (tag === "select") setPopupOpen(!popupOpen);
@@ -1852,9 +1089,8 @@ function renderElement(given: Props) {
 			},
 		});
 	} else if (isTextBox) {
-		// Clicking anywhere in the padded Frame shell focuses the inner TextBox.
-		assign(instanceProps, { ClipsDescendants: true });
-		assign(instanceProps.Event as Record<string, unknown>, {
+		assignProps(instanceProps, { ClipsDescendants: true });
+		assignProps(instanceProps.Event as Record<string, unknown>, {
 			InputBegan: (_: GuiObject, input: InputObject) => {
 				const t = input.UserInputType;
 				if (!disabled && (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch)) {
@@ -1866,7 +1102,7 @@ function renderElement(given: Props) {
 	} else if (className === "ImageLabel") {
 		const fit = prop(c, "object-fit");
 		const resolvedImage = svgIcon?.kind === "image" ? svgIcon.value : doc.icons.resolveUrl(props.src);
-		assign(instanceProps, {
+		assignProps(instanceProps, {
 			Image: resolvedImage,
 			ImageColor3: svgIcon?.kind === "image" && !svgIcon.keepColor ? (currentColor?.[0] ?? new Color3(1, 1, 1)) : new Color3(1, 1, 1),
 			ScaleType:
@@ -1878,115 +1114,35 @@ function renderElement(given: Props) {
 		});
 	}
 
-	// Motion: @keyframes owns what it animates; everything else transitions (or snaps) to its new value.
-	let run: KeyframeRun | undefined;
-	if (animation !== undefined && stops !== undefined && stops.size() > 0) {
-		const base = paintOf(c, kind);
-		const frames = stops.map((stop) => ({
-			offset: stop.offset,
-			props: paintOf(doc.engine.compute(el, parent.computed, props.style, false, stop.decls), kind),
-		}));
-		if (frames[0].offset > 0) frames.unshift({ offset: 0, props: base });
-		if (frames[frames.size() - 1].offset < 1) frames.push({ offset: 1, props: base });
-		// Only properties that actually change between stops are animated.
-		const changing = new Set<string>();
-		for (const frame of frames)
-			for (const [key, v] of pairs(frame.props)) if (frames[0].props[key] !== v && key !== "AnchorPoint") changing.add(key as string);
-		for (const frame of frames) {
-			const kept: Record<string, unknown> = {};
-			for (const key of changing) kept[key] = frame.props[key];
-			frame.props = kept;
-		}
-		if (changing.size() > 0) run = keyframeRun(animation, frames);
-	}
-	let owned: Set<string> | undefined;
-	if (run !== undefined) {
-		owned = new Set();
-		for (const [key] of pairs(run.frames[0].props)) owned.add(key as string);
-	}
-	// @starting-style: the first frame uses the starting values, then transitions to the real ones.
-	let initial: Record<string, unknown> | undefined;
-	if (startC !== undefined) {
-		const from = paintOf(startC, kind);
-		for (const [key, v] of pairs(from)) if (instanceProps[key as string] !== v) initial = from;
-	}
+	const { run, owned } = buildKeyframePlan({
+		animation,
+		stops,
+		c,
+		el,
+		parentComputed: parent.computed,
+		style: props.style,
+		kind,
+		engine: doc.engine,
+	});
+	const initial = computeStartingInitial(startC, kind, instanceProps);
 	const animIdentity = `${className}|${tag}|${wrapped ? "w" : "u"}|${autoX ? "ax" : "fx"}|${autoY ? "ay" : "fy"}`;
 	useAnimated(host, instanceProps, transitions, animIdentity, initial, owned);
 	useKeyframes(host, run);
 	const nativeBoxShadows: ShadowSpec[] | undefined =
-		nativeShadowOk && (drops !== undefined || insets !== undefined)
-			? [...(drops ?? []), ...(insets ?? [])]
-			: undefined;
+		nativeShadowOk && (drops !== undefined || insets !== undefined) ? [...(drops ?? []), ...(insets ?? [])] : undefined;
 	useNativeShadows(host, nativeBoxShadows, nativeShadowOk ? textShadows : undefined, kind.group ? 1 : opacity);
 
-	// Box decorations.
 	const decorations: React.Element[] = [];
 	if (bgGradient !== undefined && !hasText) {
 		decorations.push(
-			<uigradient
-				key="bg-gradient"
-				Color={bgGradient.color}
-				Transparency={bgGradient.transparency}
-				Rotation={bgGradient.rotation}
-			/>,
+			<uigradient key="bg-gradient" Color={bgGradient.color} Transparency={bgGradient.transparency} Rotation={bgGradient.rotation} />,
 		);
 	}
 	const contentPadding = padding(pad[0], pad[1], pad[2], pad[3]);
-	// TextBox wrappers and pure textOnly elements keep UIPadding directly on host; containers (including <button> with children like .combobox-trigger) use flowFrame so AbsoluteLayer/ShadowLayer are not laid out in UIListLayout.
 	const flowFrame = internalLayer && !textOnly && !isTextBox;
-	// Inherit an overflow:hidden parent's corner radius when this element has a painted background and no own radius (fixes .collapsible-trigger:hover corners without CanvasGroup).
 	const effectiveCorner =
 		cornerRadius ?? (parent.clipRadius !== undefined && background !== undefined && background[1] > 0 ? parent.clipRadius : undefined);
-	// When an element has BOTH a visible border (e.g. .input:focus { border-color: var(--ring) }) AND a soft focus ring,
-	// keep the crisp border UIStroke on host (and thicken slightly on focus instead of replacing it with a faint transparent ring).
-	const hasBorderStroke = stroke > 0 && strokeColor !== undefined && strokeColor[1] > 0;
-	const animateStroke = transitionsStroke(transitions);
-	const strokeNode =
-		focusRing !== undefined && !hasBorderStroke ? (
-			animateStroke ? (
-				<AnimatedPart
-					className="UIStroke"
-					transitions={transitions}
-					values={{
-						ApplyStrokeMode: Enum.ApplyStrokeMode.Border,
-						BorderStrokePosition: Enum.BorderStrokePosition.Outer,
-						Thickness: focusRing.width,
-						Color: focusRing.color[0],
-						Transparency: math.clamp(1 - focusRing.color[1] * (kind.group ? 1 : opacity), 0, 1),
-					}}
-				/>
-			) : (
-				<uistroke
-					ApplyStrokeMode={Enum.ApplyStrokeMode.Border}
-					BorderStrokePosition={Enum.BorderStrokePosition.Outer}
-					Thickness={focusRing.width}
-					Color={focusRing.color[0]}
-					Transparency={math.clamp(1 - focusRing.color[1] * (kind.group ? 1 : opacity), 0, 1)}
-				/>
-			)
-		) : hasBorderStroke ? (
-			animateStroke ? (
-				<AnimatedPart
-					className="UIStroke"
-					transitions={transitions}
-					values={{
-						ApplyStrokeMode: Enum.ApplyStrokeMode.Border,
-						BorderStrokePosition: Enum.BorderStrokePosition.Inner,
-						Thickness: focusRing !== undefined ? math.max(stroke, 1.5) : stroke,
-						Color: strokeColor![0],
-						Transparency: 1 - strokeColor![1] * (kind.group ? 1 : opacity),
-					}}
-				/>
-			) : (
-				<uistroke
-					ApplyStrokeMode={Enum.ApplyStrokeMode.Border}
-					BorderStrokePosition={Enum.BorderStrokePosition.Inner}
-					Thickness={focusRing !== undefined ? math.max(stroke, 1.5) : stroke}
-					Color={strokeColor![0]}
-					Transparency={1 - strokeColor![1] * (kind.group ? 1 : opacity)}
-				/>
-			)
-		) : undefined;
+	const strokeNode = buildStrokeDecoration({ focusRing, stroke, strokeColor, transitions, opacity, isGroup: kind.group });
 	const extraMinW = stretchedInAutoWidth && parent.minInnerWidth !== undefined && parent.minInnerWidth > 0 ? parent.minInnerWidth : 0;
 	for (const d of [
 		flowFrame ? undefined : contentPadding,
@@ -2000,134 +1156,73 @@ function renderElement(given: Props) {
 	])
 		if (d !== undefined) decorations.push(d);
 
-	// Inner TextBox inside the padded Frame shell: eliminates Roblox's TextBox+UIPadding caret offset bug
-	// and allows crisp border + outer focus ring simultaneously.
 	if (isTextBox) {
-		const [textColor, textAlpha] = colorOf(c, "color") ?? [new Color3(), 1];
-		const phColor = doc.engine.mayHavePlaceholder(el)
-			? colorOf(doc.engine.compute({ ...el, pseudo: "placeholder" }, c), "color")?.[0]
-			: undefined;
-		const numeric = inputType === "number";
 		decorations.push(
-			<textbox
-				key="textbox"
-				ref={textBoxRef}
-				Size={new UDim2(autoX ? 0 : 1, 0, autoY ? 0 : 1, 0)}
-				AutomaticSize={automatic(autoX, autoY)}
-				BackgroundTransparency={1}
-				BorderSizePixel={0}
-				ClipsDescendants={true}
-				Text={value ?? ""}
-				PlaceholderText={props.placeholder ?? ""}
-				PlaceholderColor3={phColor ?? textColor.Lerp(background?.[0] ?? new Color3(1, 1, 1), 0.45)}
-				TextColor3={textColor}
-				TextTransparency={1 - textAlpha * opacity}
-				TextSize={c.fontSize}
-				FontFace={fontOf(c, doc)}
-				TextXAlignment={textAlignment(c, display)}
-				TextYAlignment={tag === "textarea" ? Enum.TextYAlignment.Top : Enum.TextYAlignment.Center}
-				TextWrapped={tag === "textarea"}
-				MultiLine={tag === "textarea"}
-				ClearTextOnFocus={false}
-				TextEditable={!disabled && props.readonly !== true && props.readOnly !== true}
-				Event={{
-					Focused: () => {
-						if (tracksFocus) set({ focus: true, focusVisible: true });
-						props.onFocus?.(makeEvent(value ?? ""));
-					},
-					FocusLost: (rbx: TextBox) => {
-						if (tracksFocus || ui.focus) set({ focus: false, focusVisible: false });
-						if (numeric && rbx.Text !== "") {
-							const spec = readRange(props.min ?? -math.huge, props.max ?? math.huge, props.step);
-							const n = tonumber(rbx.Text);
-							if (n !== undefined) rbx.Text = tostring(math.clamp(n, spec.min, spec.max));
-						}
-						props.onBlur?.(makeEvent(rbx.Text));
-					},
-				}}
-				Change={{
-					Text: (rbx: TextBox) => {
-						if (numeric) {
-							if (rbx.Text.match("^%-?%d*%.?%d*$")[0] === undefined) {
-								rbx.Text = lastValidNumber.current;
-								return;
-							}
-							lastValidNumber.current = rbx.Text;
-						}
-						if (props.value === undefined) setOwnValue(rbx.Text);
-						props.onChange?.(makeEvent(rbx.Text));
-					},
-				}}
-			/>,
+			buildTextBoxInner({
+				c,
+				el,
+				doc,
+				tag,
+				display,
+				inputType,
+				autoX,
+				autoY,
+				opacity,
+				background,
+				value,
+				placeholder: props.placeholder,
+				disabled,
+				readonly: props.readonly === true || props.readOnly === true,
+				min: props.min,
+				max: props.max,
+				step: props.step,
+				isControlled: props.value !== undefined,
+				tracksFocus,
+				uiFocus: ui.focus,
+				textBoxRef,
+				lastValidNumber,
+				setFocus: (focus) => set({ focus, focusVisible: focus }),
+				setOwnValue,
+				onFocus: props.onFocus,
+				onBlur: props.onBlur,
+				onChange: props.onChange,
+			}),
 		);
 	}
 
-	// Native parts drawn inside the box.
 	if (native && isRange) {
-		const spec = readRange(props.min, props.max, props.step);
-		const current = snap(tonumber(value) ?? (spec.min + spec.max) / 2, spec);
-		// appearance: none with a ::-webkit-slider-thumb rule: the element paints the track, the rule the thumb.
-		let look: RangeLook | undefined;
-		if (appearanceNone) {
-			const thumb = doc.engine.compute({ ...el, pseudo: "-webkit-slider-thumb" }, c);
-			const tw = length(thumb, "width");
-			if (tw !== undefined) {
-				const th = length(thumb, "height") ?? tw;
-				const borderWidth = px(thumb, "border-top-width");
-				const borderColor = colorOf(thumb, "border-top-color");
-				look = {
-					thumbSize: new Vector2(tw.px, th.px),
-					thumbColor: colorOf(thumb, "background-color")?.[0] ?? accent,
-					thumbBorder: borderWidth > 0 && borderColor !== undefined ? [borderColor[0], borderWidth] : undefined,
-					thumbRadius: (() => {
-						const r = length(thumb, "border-radius");
-						return r !== undefined ? new UDim(math.min(r.pct, 0.5), r.px) : new UDim(0.5, 0);
-					})(),
-				};
-			}
-		}
 		decorations.push(
-			<RangeParts
-				host={host}
-				value={current}
-				spec={spec}
-				accent={accent}
-				disabled={disabled}
-				look={look}
-				unit={attr("data-unit")}
-				onValue={(upcoming) => {
-					if (upcoming === current) return;
-					if (props.value === undefined) setOwnValue(tostring(upcoming));
-					props.onChange?.(makeEvent(tostring(upcoming)));
-				}}
-			/>,
+			buildRangeDecoration({
+				c,
+				el,
+				doc,
+				host,
+				appearanceNone,
+				accent,
+				disabled,
+				min: props.min,
+				max: props.max,
+				step: props.step,
+				value,
+				unit: attr("data-unit"),
+				isControlled: props.value !== undefined,
+				setOwnValue,
+				onChange: props.onChange,
+			}),
 		);
 	} else if (native && (tag === "progress" || tag === "meter")) {
-		const max = tonumber(props.max) ?? 1;
-		const min = tag === "meter" ? (tonumber(props.min) ?? 0) : 0;
-		const v = tonumber(props.value);
-		// shortcut: an indeterminate <progress> (no value) shows empty instead of animating.
-		const fraction = v !== undefined && max > min ? (v - min) / (max - min) : 0;
-		// The bar is the ::-webkit-progress-value pseudo-element when a sheet styles it, else accent-color.
-		const bar = doc.engine.compute({ ...el, pseudo: "-webkit-progress-value" }, c);
-		const barColor = colorOf(bar, "background-color");
-		const barRadius = length(bar, "border-radius");
 		decorations.push(
-			<AnimatedPart
-				key="fill"
-				className="Frame"
-				transitions={readTransitions(bar)}
-				values={{
-					Size: new UDim2(math.clamp(fraction, 0, 1), 0, 1, 0),
-					BackgroundColor3: barColor?.[0] ?? accent,
-					BackgroundTransparency: barColor !== undefined ? 1 - barColor[1] : 0,
-					BorderSizePixel: 0,
-				}}
-			>
-				{barRadius !== undefined || cornerRadius !== undefined ? (
-					<uicorner CornerRadius={barRadius !== undefined ? new UDim(math.min(barRadius.pct, 0.5), barRadius.px) : cornerRadius} />
-				) : undefined}
-			</AnimatedPart>,
+			buildProgressDecoration({
+				c,
+				el,
+				doc,
+				tag,
+				min: props.min,
+				max: props.max,
+				value: props.value,
+				accent,
+				cornerRadius,
+			}),
 		);
 	}
 
@@ -2149,11 +1244,10 @@ function renderElement(given: Props) {
 			);
 	}
 	for (const node of pseudoNodes) content.push(node);
-	const toggle = () => changeOpen(!open);
 	const flowCount = content.size() - pseudoNodes.size();
 	const listLayoutNode =
 		!textOnly && flowCount > 0 ? <uilistlayout SortOrder={Enum.SortOrder.LayoutOrder} {...listLayout(layout, c, ctx, grid, fillCrossMenu)} /> : undefined;
-	// Leaf elements with no children skip all Context.Providers (~50-60% fewer React Fibers across the tree).
+
 	let tree: React.Element | undefined;
 	if (content.size() > 0) {
 		let inner: React.ReactNode = content;
@@ -2171,8 +1265,6 @@ function renderElement(given: Props) {
 	}
 
 	if (flowFrame) {
-		// Inside a ScrollingFrame (e.g. .scroll-area with position: relative), the flow frame must auto-size Y
-		// so AutomaticCanvasSize measures the full scrollable content instead of clamping to viewport height.
 		const flowAutoY = autoY || className === "ScrollingFrame";
 		decorations.push(
 			<frame
@@ -2190,6 +1282,7 @@ function renderElement(given: Props) {
 		if (listLayoutNode !== undefined) decorations.push(listLayoutNode);
 		if (tree !== undefined) decorations.push(tree);
 	}
+
 	const layerNode = layered ? (
 		<AbsoluteLayer
 			key="visual-layer"
@@ -2215,141 +1308,58 @@ function renderElement(given: Props) {
 	if (internalLayer && layerNode !== undefined) decorations.push(layerNode);
 
 	if (native && tag === "select") {
-		const [textColor, textAlpha] = colorOf(c, "color") ?? [new Color3(), 1];
-		const chevron = doc.icons.resolve("chevron-down");
-		const iconAlpha = 1 - textAlpha * opacity;
-		decorations.push(
-			<frame
-				key="select-content"
-				Size={new UDim2(autoX ? 0 : 1, 0, autoY ? 0 : 1, 0)}
-				AutomaticSize={automatic(autoX, autoY)}
-				BackgroundTransparency={1}
-				BorderSizePixel={0}
-			>
-				<uilistlayout
-					key="select-layout"
-					FillDirection={Enum.FillDirection.Horizontal}
-					VerticalAlignment={Enum.VerticalAlignment.Center}
-					HorizontalFlex={Enum.UIFlexAlignment.SpaceBetween}
-					Padding={new UDim(0, 8)}
-					SortOrder={Enum.SortOrder.LayoutOrder}
-				/>
-				<textlabel
-					key="select-label"
-					LayoutOrder={1}
-					Size={new UDim2(autoX ? 0 : 1, autoX ? 0 : -22, autoY ? 0 : 1, 0)}
-					AutomaticSize={automatic(autoX, autoY)}
-					BackgroundTransparency={1}
-					BorderSizePixel={0}
-					Text={selectedOption?.label ?? ""}
-					TextXAlignment={Enum.TextXAlignment.Left}
-					TextYAlignment={Enum.TextYAlignment.Center}
-					TextTruncate={Enum.TextTruncate.AtEnd}
-					{...textProps(c, doc, opacity)}
-				/>
-				{chevron?.kind === "image" ? (
-					<imagelabel
-						key="select-icon"
-						LayoutOrder={2}
-						Size={UDim2.fromOffset(14, 14)}
-						BackgroundTransparency={1}
-						BorderSizePixel={0}
-						Image={chevron.value}
-						ImageColor3={textColor}
-						ImageTransparency={iconAlpha}
-						ScaleType={Enum.ScaleType.Fit}
-					/>
-				) : (
-					<textlabel
-						key="select-icon"
-						LayoutOrder={2}
-						Size={UDim2.fromOffset(14, 14)}
-						BackgroundTransparency={1}
-						BorderSizePixel={0}
-						Text={chevron?.value ?? "▼"}
-						FontFace={fontOf(c, doc)}
-						TextSize={math.max(c.fontSize - 2, 10)}
-						TextColor3={textColor}
-						TextTransparency={iconAlpha}
-						TextXAlignment={Enum.TextXAlignment.Right}
-						TextYAlignment={Enum.TextYAlignment.Center}
-					/>
-				)}
-			</frame>,
-		);
+		decorations.push(buildSelectContent({ c, doc, autoX, autoY, opacity, label: selectedOption?.label ?? "" }));
 	}
-
 	if (native && tag === "select" && popupOpen && overlay !== undefined && host !== undefined) {
-		const [textColor] = colorOf(c, "color") ?? [new Color3()];
 		decorations.push(
-			<SelectPopup
-				overlay={overlay}
-				anchor={host}
-				scale={doc.scale}
-				options={options}
-				value={selectedOption?.value ?? ""}
-				style={{
-					font: fontOf(c, doc),
-					textSize: c.fontSize,
-					text: textColor,
-					background: background !== undefined && background[1] > 0 ? background[0] : new Color3(1, 1, 1),
-					border: strokeColor?.[0] ?? Color3.fromRGB(118, 118, 118),
-					accent,
-					radius: cornerRadii.maxPx > 0 ? cornerRadii.maxPx : 8,
-					checkIcon: doc.icons.resolve("check"),
-				}}
-				onPick={(picked) => {
-					setPopupOpen(false);
-					if (props.value === undefined) setOwnValue(picked);
-					props.onChange?.(makeEvent(picked));
-				}}
-				onClose={() => setPopupOpen(false)}
-			/>,
+			buildSelectPopup({
+				c,
+				doc,
+				overlay,
+				host,
+				options,
+				selectedValue: selectedOption?.value ?? "",
+				background,
+				strokeColor,
+				accent,
+				cornerRadii,
+				isControlled: props.value !== undefined,
+				setPopupOpen,
+				setOwnValue,
+				onChange: props.onChange,
+			}),
 		);
 	}
 
 	const create = React.createElement as unknown as (...args: unknown[]) => React.Element;
 	const element = create(className, instanceProps, ...decorations);
-	if (modal) {
-		const backdrop = doc.engine.compute({ ...el, pseudo: "backdrop" }, c);
-		const [shade, alpha] = colorOf(backdrop, "background-color") ?? [new Color3(), 0.1];
-		// shadcn-html's dialog.js and sheet.js close on a backdrop click; natively, closedby="any" does.
-		const alertDialog = el.classes.has("alert-dialog");
-		const backdropCloses = attr("closedby") === "any" || (!alertDialog && (el.classes.has("dialog") || el.classes.has("sheet")));
-		return (
-			<ModalLayer overlay={overlay!} shade={shade} transparency={1 - alpha} onBackdrop={backdropCloses ? () => changeOpen(false) : undefined}>
-				{element}
-			</ModalLayer>
-		);
-	}
-	if (absolute) return createPortal(element, target!);
-	if (!hasMargin && !externalLayer && !externalGrad) return element;
-
-	// Wrapper for CSS margins, auto-sized AbsoluteLayer, and/or text-box BgGradientLayer (mounted as sibling so AutomaticSize never feeds back & UIGradient never tints TextColor3).
-	// shortcut: vertical margins do not collapse as they do in browsers.
-	const wrapW = autoX ? new UDim(0, 0) : width.Scale === 0 && width.Offset > 0 ? new UDim(0, width.Offset + margins[1] + margins[3]) : width;
-	const wrapH = autoY ? new UDim(0, 0) : height.Scale === 0 && height.Offset > 0 ? new UDim(0, height.Offset + margins[0] + margins[2]) : height;
-	return (
-		<frame
-			BackgroundTransparency={1}
-			Size={new UDim2(wrapW, wrapH)}
-			AutomaticSize={automatic(autoX, autoY)}
-			LayoutOrder={effectiveOrder}
-		>
-			{hasMargin ? padding(margins[0], margins[1], margins[2], margins[3]) : undefined}
-			{flexItem(c, parent, slot.index)}
-			{externalGrad && bgGradient !== undefined && !exiting ? (
-				<BgGradientLayer
-					host={host}
-					autoAny={autoAny}
-					scale={doc.scale}
-					gradient={bgGradient}
-					cornerRadius={effectiveCorner}
-					cornerRadii={cornerRadii}
-				/>
-			) : undefined}
-			{element}
-			{externalLayer ? layerNode : undefined}
-		</frame>
-	);
+	return wrapElementOutput({
+		element,
+		c,
+		el,
+		doc,
+		parent,
+		slotIndex: slot.index,
+		modal,
+		absolute,
+		overlay,
+		target,
+		closedby: attr("closedby"),
+		onCloseModal: () => changeOpen(false),
+		hasMargin,
+		margins,
+		externalLayer,
+		externalGrad,
+		bgGradient,
+		exiting,
+		host,
+		autoX,
+		autoY,
+		width,
+		height,
+		effectiveOrder,
+		effectiveCorner,
+		cornerRadii,
+		layerNode,
+	});
 }

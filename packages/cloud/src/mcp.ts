@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Hula Cloud MCP Server (stdio JSON-RPC 2.0).
 // Connects any MCP-compatible client to your Hula Cloud Compile + CDN API.
-// Env: HULA_CLOUD_URL (default http://127.0.0.1:4180), HULA_CLOUD_TOKEN (optional Bearer token).
+// Env: HULA_CLOUD_URL (default http://127.0.0.1:4180), HULA_CLOUD_TOKEN (Bearer token).
 
 import readline from "node:readline";
 
@@ -269,11 +269,11 @@ rl.on("line", async (line) => {
 			return;
 		}
 		send({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: `Method not found: ${req.method}` } });
-	} catch (err) {
+	} catch {
 		send({
 			jsonrpc: "2.0",
 			id: req.id,
-			error: { code: -32000, message: err instanceof Error ? err.message : String(err) },
+			error: { code: -32000, message: "ERR_MCP_TOOL_FAILED" },
 		});
 	}
 });

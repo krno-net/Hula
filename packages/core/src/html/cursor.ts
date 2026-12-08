@@ -1,6 +1,6 @@
 // Translates CSS `cursor` into Roblox's UserInputService.MouseIcon using a hover stack,
 // so nested elements (e.g. a button inside a card) cleanly restore the parent cursor on leave/unmount.
-import { UserInputService } from "@rbxts/services";
+import { setMouseIcon } from "../input";
 
 const CURSOR_ASSETS: Record<string, string> = {
 	pointer: "rbxasset://SystemCursors/PointingHand",
@@ -95,6 +95,6 @@ export class CursorManager {
 	private apply(icon: string) {
 		if (this.activeIcon === icon) return;
 		this.activeIcon = icon;
-		UserInputService.MouseIcon = icon;
+		setMouseIcon(icon);
 	}
 }

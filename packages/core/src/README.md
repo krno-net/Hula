@@ -1,0 +1,18 @@
+# `@hula/core` Source
+
+Core runtime and CSS-to-Roblox translation engine compiled via `roblox-ts` (`rbxtsc --type package`).
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| [index.ts](index.ts) | Public barrel exports for `@hula/core` |
+| [hula.tsx](hula.tsx) | JSX factory (`Hula.createElement`), `<HulaProvider>`, `useHulaDocument`, viewport scaling, and Ctrl zoom |
+| [mount.tsx](mount.tsx) | Standalone `mount()` host with deterministic `unmount()` and live CSS/presence updates |
+| [htmlView.tsx](htmlView.tsx) | `<HtmlView>` runtime HTML + CSS renderer built on `<HulaProvider>` |
+| [input.ts](input.ts) | Single `UserInputService` gateway for Ctrl checks, input events, pointer coordinates, focus, and mouse icons |
+| [errorBoundary.tsx](errorBoundary.tsx) | React error boundary isolating render failures |
+| [cn.ts](cn.ts) | Class name joining helper |
+| [spec.ts](spec.ts) | Programmatic `HULA_WEB_PARITY_SPEC` constants |
+| [css/](css/cascade.ts) | Pure CSS tokenizer/parser (`parse.ts`), selector matcher (`selector.ts`), value/color parsers (`values.ts`), and `StyleEngine` (`cascade.ts`) |
+| [html/](html/README.md) | Document managers, interactive controls, motion, visuals, layout math, and HTML element rendering |

@@ -8,9 +8,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
+import { readBoundedText } from "./src/context";
 import { startCloudServer } from "./src/server";
 
 const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "hula-cloud-test-"));
+const TEST_TOKEN = "hula-test-token-7a9c3e2b1d";
 let cloud: ReturnType<typeof startCloudServer>;
 
 class StdioMcp {
@@ -18,10 +20,10 @@ class StdioMcp {
 	nextId = 1;
 	pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
-	constructor(cloudUrl: string) {
+	constructor(cloudUrl: string, token: string) {
 		this.proc = spawn("bun", [path.join(import.meta.dir, "src/mcp.ts")], {
 			stdio: ["pipe", "pipe", "pipe"],
-			env: { ...process.env, HULA_CLOUD_URL: cloudUrl },
+			env: { ...process.env, HULA_CLOUD_URL: cloudUrl, HULA_CLOUD_TOKEN: token },
 		});
 		const rl = readline.createInterface({ input: this.proc.stdout! });
 		rl.on("line", (line) => {
@@ -57,7 +59,7 @@ class StdioMcp {
 }
 
 beforeAll(() => {
-	cloud = startCloudServer({ port: 0, dataDir: tmpData });
+	cloud = startCloudServer({ port: 0, dataDir: tmpData, authToken: TEST_TOKEN });
 });
 
 afterAll(() => {
@@ -66,8 +68,169 @@ afterAll(() => {
 });
 
 describe("@hula/cloud end-to-end (API + CDN + Hot-Reload Loader + MCP)", () => {
+	test("fails closed on startup without authToken or explicit insecureLocal", () => {
+		const prevToken = process.env.HULA_CLOUD_TOKEN;
+		const prevInsecure = process.env.HULA_CLOUD_INSECURE_LOCAL;
+		delete process.env.HULA_CLOUD_TOKEN;
+		delete process.env.HULA_CLOUD_INSECURE_LOCAL;
+		try {
+			expect(() => startCloudServer({ port: 0, dataDir: tmpData })).toThrow("ERR_AUTH_TOKEN_REQUIRED");
+		} finally {
+			if (prevToken !== undefined) process.env.HULA_CLOUD_TOKEN = prevToken;
+			if (prevInsecure !== undefined) process.env.HULA_CLOUD_INSECURE_LOCAL = prevInsecure;
+		}
+	});
+
+	test("fails closed when insecureLocal is enabled on a non-loopback hostname", () => {
+		for (const badHost of ["0.0.0.0", "::", "192.168.1.10", "example.com"]) {
+			expect(() =>
+				startCloudServer({ port: 0, hostname: badHost, dataDir: tmpData, insecureLocal: true }),
+			).toThrow("ERR_INSECURE_NON_LOOPBACK");
+		}
+		const localOnly = startCloudServer({ port: 0, hostname: "127.0.0.1", dataDir: tmpData, insecureLocal: true });
+		try {
+			expect(localOnly.url).toContain("http://127.0.0.1:");
+		} finally {
+			localOnly.stop();
+		}
+	});
+
+	test("aborts oversized streaming PUT and Response bodies via getReader() without full buffering", async () => {
+		const authHeaders = { Authorization: `Bearer ${TEST_TOKEN}`, "Content-Type": "application/json" };
+		await fetch(`${cloud.url}/api/projects`, {
+			method: "POST",
+			headers: authHeaders,
+			body: JSON.stringify({ id: "stream-test", module: true }),
+		});
+
+		const chunkBytes = new Uint8Array(64 * 1024).fill(97); // 64 KB of "a"
+		let emitted = 0;
+		const oversizedStream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (emitted === 0) {
+					controller.enqueue(new TextEncoder().encode('{"content":"'));
+					emitted++;
+					return;
+				}
+				if (emitted <= 32) {
+					controller.enqueue(chunkBytes);
+					emitted++;
+					return;
+				}
+				controller.enqueue(new TextEncoder().encode('"}'));
+				controller.close();
+			},
+		});
+		const streamRes = await fetch(`${cloud.url}/api/projects/stream-test/files/src/shared/stream-big.ts`, {
+			method: "PUT",
+			headers: authHeaders,
+			body: oversizedStream,
+		});
+		expect(streamRes.status).toBe(413);
+		expect(((await streamRes.json()) as { code: string }).code).toBe("ERR_PAYLOAD_TOO_LARGE");
+
+		// Direct streaming Response cap check (same helper used by Iconify fetch)
+		let pulled = 0;
+		let cancelled = false;
+		const respStream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				pulled++;
+				controller.enqueue(new Uint8Array(4096).fill(65));
+			},
+			cancel() {
+				cancelled = true;
+			},
+		});
+		await expect(readBoundedText(new Response(respStream), 10 * 1024)).rejects.toThrow("ERR_PAYLOAD_TOO_LARGE");
+		expect(cancelled).toBe(true);
+		expect(pulled).toBeLessThanOrEqual(4);
+	});
+
+	test("rejects unauthenticated requests, wrong tokens, and untrusted CORS origins with opaque error codes", async () => {
+		const unauthRes = await fetch(`${cloud.url}/api/projects`);
+		expect(unauthRes.status).toBe(401);
+		expect(unauthRes.headers.get("access-control-allow-origin")).toBeNull();
+		const unauthJson = (await unauthRes.json()) as { ok: boolean; code: string; error: string };
+		expect(unauthJson).toEqual({ ok: false, code: "ERR_UNAUTHORIZED", error: "ERR_UNAUTHORIZED" });
+
+		const wrongRes = await fetch(`${cloud.url}/api/projects`, {
+			headers: { Authorization: "Bearer wrong-token" },
+		});
+		expect(wrongRes.status).toBe(401);
+
+		const badOriginRes = await fetch(`${cloud.url}/api/projects`, {
+			headers: { Authorization: `Bearer ${TEST_TOKEN}`, Origin: "https://evil.example" },
+		});
+		expect(badOriginRes.status).toBe(403);
+		expect(badOriginRes.headers.get("access-control-allow-origin")).toBeNull();
+		const badOriginJson = (await badOriginRes.json()) as { ok: boolean; code: string };
+		expect(badOriginJson.code).toBe("ERR_ORIGIN_DENIED");
+
+		const loopbackRes = await fetch(`${cloud.url}/api/projects`, {
+			headers: { Authorization: `Bearer ${TEST_TOKEN}`, Origin: "http://127.0.0.1:5173" },
+		});
+		expect(loopbackRes.status).toBe(200);
+		expect(loopbackRes.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:5173");
+	});
+
+	test("rejects symlink escapes, node_modules/include writes, non-src writes, and oversized PUT bodies", async () => {
+		const authHeaders = { Authorization: `Bearer ${TEST_TOKEN}`, "Content-Type": "application/json" };
+		const createRes = await fetch(`${cloud.url}/api/projects`, {
+			method: "POST",
+			headers: authHeaders,
+			body: JSON.stringify({ id: "sec-test", module: true }),
+		});
+		expect(createRes.status).toBe(200);
+
+		const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "hula-cloud-outside-"));
+		const projDir = path.join(tmpData, "sec-test");
+		const escapeLink = path.join(projDir, "src", "escape-dir");
+		const fileLink = path.join(projDir, "src", "escape-file.ts");
+		fs.symlinkSync(outsideDir, escapeLink, "dir");
+		fs.symlinkSync(path.join(outsideDir, "clobbered.txt"), fileLink, "file");
+
+		try {
+			const dirEscape = await fetch(`${cloud.url}/api/projects/sec-test/files/src/escape-dir/pwn.ts`, {
+				method: "PUT",
+				headers: authHeaders,
+				body: JSON.stringify({ content: "evil" }),
+			});
+			expect(dirEscape.status).toBe(400);
+			expect(((await dirEscape.json()) as { code: string }).code).toBe("ERR_INVALID_PATH");
+			expect(fs.existsSync(path.join(outsideDir, "pwn.ts"))).toBe(false);
+
+			const fileEscape = await fetch(`${cloud.url}/api/projects/sec-test/files/src/escape-file.ts`, {
+				method: "PUT",
+				headers: authHeaders,
+				body: JSON.stringify({ content: "evil" }),
+			});
+			expect(fileEscape.status).toBe(400);
+			expect(fs.existsSync(path.join(outsideDir, "clobbered.txt"))).toBe(false);
+
+			for (const blockedPath of ["node_modules/evil.js", "include/evil.luau", "package.json", "hula.json", "src/../hula.json"]) {
+				const res = await fetch(`${cloud.url}/api/projects/sec-test/files/${blockedPath}`, {
+					method: "PUT",
+					headers: authHeaders,
+					body: JSON.stringify({ content: "blocked" }),
+				});
+				expect(res.status).toBe(400);
+				expect(((await res.json()) as { code: string }).code).toBe("ERR_INVALID_PATH");
+			}
+
+			const oversized = await fetch(`${cloud.url}/api/projects/sec-test/files/src/shared/big.ts`, {
+				method: "PUT",
+				headers: authHeaders,
+				body: JSON.stringify({ content: "a".repeat(600 * 1024) }),
+			});
+			expect(oversized.status).toBe(413);
+			expect(((await oversized.json()) as { code: string }).code).toBe("ERR_PAYLOAD_TOO_LARGE");
+		} finally {
+			fs.rmSync(outsideDir, { recursive: true, force: true });
+		}
+	});
+
 	test("MCP creates project, edits & compiles to CDN, bumps /version, and serves hot-reload loader", async () => {
-		const mcp = new StdioMcp(cloud.url);
+		const mcp = new StdioMcp(cloud.url, TEST_TOKEN);
 		try {
 			await mcp.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "1.0" } });
 			const listed = (await mcp.request("tools/list")) as { tools: Array<{ name: string }> };
@@ -143,6 +306,11 @@ describe("@hula/cloud end-to-end (API + CDN + Hot-Reload Loader + MCP)", () => {
 				agents: unknown[];
 			};
 			expect(pres2.agents.length).toBe(0);
+
+			// 7. Verify MCP tool errors return opaque ERR_MCP_TOOL_FAILED instead of raw error messages
+			await expect(mcp.request("tools/call", { name: "nonexistent_tool", arguments: {} })).rejects.toThrow(
+				"ERR_MCP_TOOL_FAILED",
+			);
 		} finally {
 			mcp.close();
 		}

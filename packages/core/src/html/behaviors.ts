@@ -21,6 +21,26 @@ export interface Group {
 }
 export type Groups = ReadonlyMap<string, Group>;
 
+export interface TooltipTimerState {
+	groupOpen: boolean;
+	groupReset?: thread;
+	timers: Map<string, thread>;
+}
+
+export function createTooltipTimerState(): TooltipTimerState {
+	return { groupOpen: false, groupReset: undefined, timers: new Map() };
+}
+
+export function disposeTooltipTimers(state: TooltipTimerState) {
+	for (const [, timer] of state.timers) task.cancel(timer);
+	state.timers.clear();
+	if (state.groupReset !== undefined) {
+		task.cancel(state.groupReset);
+		state.groupReset = undefined;
+	}
+	state.groupOpen = false;
+}
+
 export interface BehaviorDoc {
 	handles: Map<string, Handle>;
 	openers: Map<string, Opener>;
@@ -28,6 +48,7 @@ export interface BehaviorDoc {
 	/** Popovers opened at a point (context menus), by id. */
 	points: Map<string, Vector2>;
 	sidebars: Set<Handle>;
+	tooltips: TooltipTimerState;
 }
 
 const MENU_ITEM_ROLES = new Set(["menuitem", "menuitemcheckbox", "menuitemradio"]);
@@ -140,40 +161,42 @@ export function accordionChange(h: Handle, group: Group | undefined, upcoming: b
 // tooltip.js: open after a delay (700 ms, or at once while another tooltip was just open), close on leave.
 const TOOLTIP_DELAY = 0.7;
 const TOOLTIP_GROUP_TIMEOUT = 0.4;
-let tooltipGroupOpen = false;
-let groupReset: thread | undefined;
-const tooltipTimers = new Map<string, thread>();
 
 export function tooltipHover(h: Handle, doc: BehaviorDoc, host: GuiObject | undefined, entering: boolean) {
 	const id = h.attr("data-tooltip-trigger");
 	if (id === undefined) return;
-	const pending = tooltipTimers.get(id);
+	const state = doc.tooltips;
+	const pending = state.timers.get(id);
 	if (pending !== undefined) task.cancel(pending);
-	tooltipTimers.delete(id);
+	state.timers.delete(id);
 	const tip = doc.openers.get(id);
 	if (tip === undefined) return;
 	if (entering) {
-		const wait = tooltipGroupOpen ? 0 : (tonumber(h.attr("data-delay")) ?? TOOLTIP_DELAY * 1000) / 1000;
-		tooltipTimers.set(
+		const wait = state.groupOpen ? 0 : (tonumber(h.attr("data-delay")) ?? TOOLTIP_DELAY * 1000) / 1000;
+		state.timers.set(
 			id,
 			task.delay(wait, () => {
-				tooltipTimers.delete(id);
+				state.timers.delete(id);
 				if (host !== undefined) doc.invokers.set(id, host);
 				tip.set(true);
-				tooltipGroupOpen = true;
-				if (groupReset !== undefined) task.cancel(groupReset);
+				state.groupOpen = true;
+				if (state.groupReset !== undefined) {
+					task.cancel(state.groupReset);
+					state.groupReset = undefined;
+				}
 			}),
 		);
 	} else {
 		const closeDelay = (tonumber(h.attr("data-close-delay")) ?? 0) / 1000;
-		tooltipTimers.set(
+		state.timers.set(
 			id,
 			task.delay(closeDelay, () => {
-				tooltipTimers.delete(id);
+				state.timers.delete(id);
 				tip.set(false);
-				if (groupReset !== undefined) task.cancel(groupReset);
-				groupReset = task.delay(TOOLTIP_GROUP_TIMEOUT, () => {
-					tooltipGroupOpen = false;
+				if (state.groupReset !== undefined) task.cancel(state.groupReset);
+				state.groupReset = task.delay(TOOLTIP_GROUP_TIMEOUT, () => {
+					state.groupReset = undefined;
+					state.groupOpen = false;
 				});
 			}),
 		);

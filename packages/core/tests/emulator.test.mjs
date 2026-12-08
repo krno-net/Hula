@@ -150,22 +150,45 @@ test("packages/core/out contains all core Luau modules", () => {
 	}
 });
 
-test("element.tsx has no bare useEffect without dependency array", () => {
-	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/html/element.tsx"), "utf8");
-	// Matches `useEffect(() => { ... });` ending without `, [...]`
-	const bare = src.match(/useEffect\(\(\)\s*=>\s*\{[\s\S]*?\n\t\}\);/g);
-	assert.equal(bare, null, `found useEffect without dependency array: ${bare?.length ?? 0}`);
+test("element.tsx and element hooks have no bare useEffect without dependency array", () => {
+	const files = [
+		"packages/core/src/html/element.tsx",
+		"packages/core/src/html/elements/hooks.ts",
+		"packages/core/src/html/elements/parts.tsx",
+	];
+	for (const rel of files) {
+		const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+		let idx = 0;
+		let bareCount = 0;
+		while ((idx = src.indexOf("useEffect(", idx)) !== -1) {
+			let depth = 0;
+			let topCommas = 0;
+			for (let i = idx + "useEffect".length; i < src.length; i++) {
+				const ch = src[i];
+				if (ch === "(" || ch === "{" || ch === "[") depth++;
+				else if (ch === ")" || ch === "}" || ch === "]") {
+					depth--;
+					if (depth === 0) break;
+				} else if (ch === "," && depth === 1) {
+					topCommas++;
+				}
+			}
+			if (topCommas === 0) bareCount++;
+			idx += "useEffect(".length;
+		}
+		assert.equal(bareCount, 0, `${rel} has useEffect without dependency array: ${bareCount}`);
+	}
 });
 
-test("element.tsx guards both autoWidth (Scale X) and autoHeight (Scale Y) against AutomaticSize feedback", () => {
-	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/html/element.tsx"), "utf8");
+test("layout.ts guards both autoWidth (Scale X) and autoHeight (Scale Y) against AutomaticSize feedback", () => {
+	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/html/layout.ts"), "utf8");
 	assert.ok(src.includes("parent.autoWidth && width.Scale > 0"), "must clamp Scale X inside autoWidth parent");
 	assert.ok(src.includes("parent.autoHeight && height.Scale > 0"), "must clamp Scale Y inside autoHeight parent");
 });
 
-test("element.tsx uses anchor-size() for anchored popovers (e.g. combobox)", () => {
-	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/html/element.tsx"), "utf8");
-	assert.ok(src.includes('anchor-size('), "element.tsx must handle CSS anchor-size()");
+test("layout.ts uses anchor-size() for anchored popovers (e.g. combobox)", () => {
+	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/html/layout.ts"), "utf8");
+	assert.ok(src.includes('anchor-size('), "layout.ts must handle CSS anchor-size()");
 });
 
 test("examples/starter has no leftover Tickline files", () => {

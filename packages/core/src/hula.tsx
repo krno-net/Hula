@@ -1,8 +1,8 @@
 // The JSX entry point. Projects set "jsxFactory": "Hula.createElement", so every tag goes through here:
 // HTML tags become Hula elements, everything else (Roblox classes, components) goes straight to React.
 import React, { useContext, useEffect, useMemo, useRef, useState } from "@rbxts/react";
-import { UserInputService } from "@rbxts/services";
 import type { El } from "./css/selector";
+import { getFocusedTextBox, isCtrlDown, onInputBegan, onInputChanged } from "./input";
 import { OverlayContext } from "./html/controls";
 import { DocumentRegistry } from "./html/document";
 import type { IconRegistry } from "./html/icons";
@@ -131,18 +131,15 @@ export function HulaProvider({
 	// Browser-style zoom: Ctrl + MouseWheel, Ctrl + +/-, Ctrl + 0 to reset (disable via enableZoom={false}).
 	useEffect(() => {
 		if (!enableZoom) return;
-		const isCtrl = () =>
-			UserInputService.IsKeyDown(Enum.KeyCode.LeftControl) || UserInputService.IsKeyDown(Enum.KeyCode.RightControl);
 		const step = (delta: number) => setZoom((z) => math.clamp(math.round((z + delta) * 100) / 100, 0.5, 2.5));
-		const wheelConn = UserInputService.InputChanged.Connect((input) => {
-			if (input.UserInputType === Enum.UserInputType.MouseWheel && isCtrl()) {
+		const wheelConn = onInputChanged((input) => {
+			if (input.UserInputType === Enum.UserInputType.MouseWheel && isCtrlDown()) {
 				step(input.Position.Z > 0 ? 0.1 : -0.1);
 			}
 		});
-		const keyConn = UserInputService.InputBegan.Connect((input) => {
-			if (!isCtrl()) return;
-			const [okFocus, focused] = pcall(() => UserInputService.GetFocusedTextBox());
-			if (okFocus && focused !== undefined) return;
+		const keyConn = onInputBegan((input) => {
+			if (!isCtrlDown()) return;
+			if (getFocusedTextBox() !== undefined) return;
 			const k = input.KeyCode;
 			if (k === Enum.KeyCode.Equals || k === Enum.KeyCode.Plus || k === Enum.KeyCode.KeypadPlus) step(0.1);
 			else if (k === Enum.KeyCode.Minus || k === Enum.KeyCode.KeypadMinus) step(-0.1);

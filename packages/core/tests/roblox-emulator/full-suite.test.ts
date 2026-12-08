@@ -976,4 +976,57 @@ describe("Headless Full-App Integration: StressTest (120 buttons + 24 churn card
 		expect(handle.AbsolutePosition.X + handle.AbsoluteSize.X / 2).toBeCloseTo(400, 1);
 		expect(handle.AbsolutePosition.Y + handle.AbsoluteSize.Y / 2).toBeCloseTo(600, 1);
 	});
+
+	test("DocumentRegistry owns tooltip timers and cancels pending delays cleanly on unmount", () => {
+		const hostParent = new Folder("TooltipPlayerGui");
+		let capturedDoc: InstanceType<typeof coreModule.DocumentRegistry> | undefined;
+		let openedAfterUnmount = false;
+		const handle = coreModule.mount(
+			() =>
+				coreModule.Hula.createElement(
+					"div",
+					{},
+					coreModule.Hula.createElement("button", { "data-tooltip-trigger": "tip-1", "data-delay": "300" }, "Hover me"),
+					coreModule.Hula.createElement(
+						"div",
+						{
+							id: "tip-1",
+							popover: "auto",
+							onToggle: (e: { target: { open: boolean } }) => {
+								if (e.target.open) openedAfterUnmount = true;
+							},
+						},
+						"Tooltip text",
+					),
+				),
+			{
+				parent: hostParent as unknown as Instance,
+				name: "TooltipTest",
+				enableZoom: false,
+				scale: 1,
+				onDocument: (doc) => {
+					capturedDoc = doc;
+				},
+			},
+		);
+
+		expect(capturedDoc).toBeDefined();
+		const trigger = findGuiByTextSubstring(handle.screenGui as unknown as Instance, "Hover me");
+		expect(trigger).toBeDefined();
+
+		act(() => {
+			trigger!.MouseEnter.Fire();
+		});
+		expect((capturedDoc!.tooltips.timers as unknown as { size: () => number }).size()).toBe(1);
+
+		act(() => {
+			handle.unmount();
+		});
+		expect((capturedDoc!.tooltips.timers as unknown as { size: () => number }).size()).toBe(0);
+
+		act(() => {
+			advanceTasks(1.5);
+		});
+		expect(openedAfterUnmount).toBe(false);
+	});
 });

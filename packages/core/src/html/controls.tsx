@@ -2,7 +2,8 @@
 // the <select> popup, progress fills, and the event objects handlers receive.
 import React, { createContext, useEffect, useRef, useState } from "@rbxts/react";
 import { createPortal } from "@rbxts/react-roblox";
-import { RunService, UserInputService } from "@rbxts/services";
+import { RunService } from "@rbxts/services";
+import { onInputChanged, onInputEnded } from "../input";
 import type { ResolvedIcon } from "./icons";
 
 /** What event handlers receive, shaped like the DOM's: e.target.value, e.target.checked, e.offsetX. */
@@ -178,11 +179,11 @@ export function RangeParts(props: {
 	// While dragging, follow the pointer anywhere on screen until release.
 	useEffect(() => {
 		if (!dragging) return;
-		const moved = UserInputService.InputChanged.Connect((input) => {
+		const moved = onInputChanged((input) => {
 			const t = input.UserInputType;
 			if (t === Enum.UserInputType.MouseMovement || t === Enum.UserInputType.Touch) latest.current.onValue(valueAt(input.Position.X));
 		});
-		const ended = UserInputService.InputEnded.Connect((input) => {
+		const ended = onInputEnded((input) => {
 			const t = input.UserInputType;
 			if (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch) setDragging(false);
 		});

@@ -1,7 +1,7 @@
 // Document-scoped stateful registry owned by <HulaProvider>.
 // Consolidates the style engine, cursor manager, icon registry, and interactive DOM registries in one class.
 import { StyleEngine } from "../css/cascade";
-import type { Handle } from "./behaviors";
+import { createTooltipTimerState, disposeTooltipTimers, type Handle, type TooltipTimerState } from "./behaviors";
 import { BackdropBlurManager } from "./blur";
 import { CursorManager } from "./cursor";
 import { IconRegistry } from "./icons";
@@ -40,6 +40,8 @@ export class DocumentRegistry {
 	readonly points = new Map<string, Vector2>();
 	/** .app-sidebar elements, for a .sidebar-trigger that names none. */
 	readonly sidebars = new Set<Handle>();
+	/** Document-owned tooltip hover timers, cancelled cleanly on dispose(). */
+	readonly tooltips: TooltipTimerState = createTooltipTimerState();
 
 	constructor(
 		userAgent: string,
@@ -80,6 +82,7 @@ export class DocumentRegistry {
 	}
 
 	dispose() {
+		disposeTooltipTimers(this.tooltips);
 		this.cursor.dispose();
 		this.scroll.dispose();
 		this.presence.dispose();

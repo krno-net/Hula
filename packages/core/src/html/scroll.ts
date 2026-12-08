@@ -1,6 +1,6 @@
 // Scroll isolation manager: ensures only the deepest ScrollingFrame under the cursor scrolls,
 // and disables scrolling while Ctrl is held so Ctrl+Scroll zooms cleanly without nudging scrollbars.
-import { UserInputService } from "@rbxts/services";
+import { isCtrlDown, isCtrlKey, onInputBegan, onInputEnded } from "../input";
 
 export class ScrollManager {
 	private readonly frames = new Set<ScrollingFrame>();
@@ -10,18 +10,17 @@ export class ScrollManager {
 
 	constructor() {
 		const syncCtrl = () => {
-			const held =
-				UserInputService.IsKeyDown(Enum.KeyCode.LeftControl) || UserInputService.IsKeyDown(Enum.KeyCode.RightControl);
+			const held = isCtrlDown();
 			if (held === this.ctrlHeld) return;
 			this.ctrlHeld = held;
 			this.sync();
 		};
 		this.connections.push(
-			UserInputService.InputBegan.Connect((input) => {
-				if (input.KeyCode === Enum.KeyCode.LeftControl || input.KeyCode === Enum.KeyCode.RightControl) syncCtrl();
+			onInputBegan((input) => {
+				if (isCtrlKey(input.KeyCode)) syncCtrl();
 			}),
-			UserInputService.InputEnded.Connect((input) => {
-				if (input.KeyCode === Enum.KeyCode.LeftControl || input.KeyCode === Enum.KeyCode.RightControl) syncCtrl();
+			onInputEnded((input) => {
+				if (isCtrlKey(input.KeyCode)) syncCtrl();
 			}),
 		);
 	}

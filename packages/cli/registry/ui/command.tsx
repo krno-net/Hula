@@ -1,7 +1,6 @@
 // shadcn-html command palette, as a React port of command.js: a dialog with a search box over grouped actions.
 import { useEffect, useMemo, useState } from "@rbxts/react";
-import { UserInputService } from "@rbxts/services";
-import { Hula } from "@hula/core";
+import { Hula, isCtrlDown, onInputBegan } from "@hula/core";
 
 export interface CommandItem {
 	label: string;
@@ -23,9 +22,8 @@ export function CommandDialog(props: { id: string; items: CommandItem[]; placeho
 
 	useEffect(() => {
 		if (props.shortcut === false) return;
-		const connection = UserInputService.InputBegan.Connect((input, processed) => {
-			const ctrl = UserInputService.IsKeyDown(Enum.KeyCode.LeftControl) || UserInputService.IsKeyDown(Enum.KeyCode.RightControl);
-			if (!processed && ctrl && input.KeyCode === Enum.KeyCode.K) setOpen((o) => !o);
+		const connection = onInputBegan((input, processed) => {
+			if (!processed && isCtrlDown() && input.KeyCode === Enum.KeyCode.K) setOpen((o) => !o);
 		});
 		return () => connection.Disconnect();
 	}, [props.shortcut]);

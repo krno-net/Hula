@@ -14,21 +14,39 @@ export interface Computed {
 }
 
 const CACHE_LIMIT = 12000;
+const INLINE_CACHE_LIMIT = 1024;
 
-/** Everything selector matching and inheritance can see, as one string. */
-function cacheKey(el: El, parent: Computed | undefined, style: string | undefined, starting: boolean): string {
-	const parts = [tostring(parent?.id ?? 0), el.tag, el.id ?? "", el.pseudo ?? "", `${el.index}/${el.count}`, style ?? ""];
-	parts.push(`${el.hover}${el.focus}${el.focusVisible}${el.active}${el.root}${starting}`);
-	if (el.attrs.size() === 1) {
-		for (const [name, value] of el.attrs) parts.push(`${name}=${value}`);
-	} else if (el.attrs.size() > 1) {
-		// Sort attribute keys so Luau hash-table iteration order never causes spurious cache misses.
+function attrSignature(el: El): string {
+	const cached = el.attrKey;
+	if (cached !== undefined) return cached;
+	const n = el.attrs.size();
+	let sig = "";
+	if (n === 1) {
+		for (const [name, value] of el.attrs) sig = `${name}=${value}`;
+	} else if (n > 1) {
+		// Sort attribute keys once per element so Luau hash-table iteration order never causes spurious cache misses.
 		const keys: string[] = [];
 		for (const [name] of el.attrs) keys.push(name);
 		keys.sort();
-		for (const name of keys) parts.push(`${name}=${el.attrs.get(name)}`);
+		for (let i = 0; i < n; i++) {
+			const name = keys[i];
+			sig = i === 0 ? `${name}=${el.attrs.get(name)}` : `${sig}\0${name}=${el.attrs.get(name)}`;
+		}
 	}
-	return parts.join("\0");
+	el.attrKey = sig;
+	return sig;
+}
+
+/** Everything selector matching and inheritance can see, as one string. */
+function cacheKey(el: El, parent: Computed | undefined, style: string | undefined, starting: boolean): string {
+	const flags =
+		(el.hover ? 1 : 0) +
+		(el.focus ? 2 : 0) +
+		(el.focusVisible ? 4 : 0) +
+		(el.active ? 8 : 0) +
+		(el.root ? 16 : 0) +
+		(starting ? 32 : 0);
+	return `${parent?.id ?? 0}\0${el.tag}\0${el.id ?? ""}\0${el.pseudo ?? ""}\0${el.index}/${el.count}\0${style ?? ""}\0${flags}\0${attrSignature(el)}`;
 }
 
 interface Entry {
@@ -294,6 +312,7 @@ export class StyleEngine {
 	/** Bucket keys with a rule for ::placeholder, so TextBoxes skip computing it when unused. */
 	private readonly placeholderKeys = new Set<string>();
 	private readonly inlineCache = new Map<string, Decl[]>();
+	private inlineCacheSize = 0;
 	/** True once any sheet has an @starting-style rule. */
 	hasStartingStyles = false;
 	/** Per state (hover, active, focus): keys of compounds that test it. Other elements need not track it. */
@@ -386,16 +405,16 @@ export class StyleEngine {
 	/** Which relational rules match this element, as 0s and 1s, so the cache tells those cases apart. */
 	private relationalBits(el: El): string {
 		if (this.relational.size() === 0 || el.pseudo !== undefined) return "";
-		const bits: string[] = [];
+		let bits = "";
 		const scan = (key: string) => {
 			const list = this.relational.get(key);
-			if (list !== undefined) for (const e of list) bits.push(matches(e.selector, el) ? "1" : "0");
+			if (list !== undefined) for (const e of list) bits += matches(e.selector, el) ? "1" : "0";
 		};
 		scan("*");
 		scan(el.tag);
 		if (el.id !== undefined) scan("#" + el.id);
 		for (const cls of el.classes) scan("." + cls);
-		return bits.size() === 0 ? "" : "|rel" + bits.join("");
+		return bits === "" ? "" : "|rel" + bits;
 	}
 
 	private matching(el: El, starting: boolean): Entry[] {
@@ -423,7 +442,13 @@ export class StyleEngine {
 		let decls = this.inlineCache.get(style);
 		if (decls === undefined) {
 			decls = parseInlineStyle(style);
+			// shortcut: the cache is dropped whole when full instead of evicting least-recently-used entries.
+			if (this.inlineCacheSize >= INLINE_CACHE_LIMIT) {
+				this.inlineCache.clear();
+				this.inlineCacheSize = 0;
+			}
 			this.inlineCache.set(style, decls);
+			this.inlineCacheSize++;
 		}
 		return decls;
 	}

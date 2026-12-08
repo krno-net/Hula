@@ -18,6 +18,16 @@ export {
 	type HtmlTextNode,
 	type ParsedHtmlDocument,
 } from "./html/parseHtml";
-export { HtmlView, type HtmlViewProps } from "./html/renderHtml";
+export { HtmlView, type HtmlViewProps } from "./htmlView";
+export {
+	getFocusedTextBox,
+	getMouseLocation,
+	isCtrlDown,
+	isCtrlKey,
+	onInputBegan,
+	onInputChanged,
+	onInputEnded,
+	setMouseIcon,
+} from "./input";
 export type { HtmlNode, HtmlProps } from "./html/element";
 export type { HulaEvent } from "./html/controls";
