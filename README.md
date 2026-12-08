@@ -1,3 +1,5 @@
+![Hula: TSX + CSS to Luau, for Roblox](docs/banner.png)
+
 # Hula
 
 Hula is a TSX + CSS to Luau compiler and runtime for Roblox. Built on `roblox-ts` and `@rbxts/react`, it translates standard HTML/JSX markup and real CSS into native Roblox GUI instances, with built-in support for `shadcn-html` component stylesheets and behaviors.
