@@ -27,7 +27,7 @@
 		"@rbxts/react": "17.3.13-ts.1",
 		"@rbxts/react-roblox": "17.3.13-ts.1",
 		"@rbxts/services": "1.6.0",
-		"@rbxts/types": "1.0.963",
+		"@rbxts/types": "1.0.964",
 		"roblox-ts": "3.0.0",
 		"typescript": "5.5.3"
 	}

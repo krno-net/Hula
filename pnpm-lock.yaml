@@ -177,6 +177,8 @@ importers:
 
   packages/cli: {}
 
+  packages/cloud: {}
+
   packages/core:
     devDependencies:
       '@rbxts/compiler-types':
@@ -192,8 +194,8 @@ importers:
         specifier: 1.6.0
         version: 1.6.0
       '@rbxts/types':
-        specifier: 1.0.963
-        version: 1.0.963
+        specifier: 1.0.964
+        version: 1.0.964
       roblox-ts:
         specifier: 3.0.0
         version: 3.0.0
@@ -274,8 +276,8 @@ packages:
   '@rbxts/services@1.6.0':
     resolution: {integrity: sha512-YH02E1/tGHeMXB0Mam8qPdAZa2fjQWdylEscSL4Zn0RIaQeByYImA2qUsXM3nBdhcyKHDwltzSznDKyCGfFEWA==}
 
-  '@rbxts/types@1.0.963':
-    resolution: {integrity: sha512-mfyQRUvo76YyBw1XufnSUR1BnnHtGVLSp1h0erSZm9yCYUz4zu+lfusUQ6iA9Q064GmAAABI6316gJ1TYY53fA==}
+  '@rbxts/types@1.0.964':
+    resolution: {integrity: sha512-fBR6JPFbt2sErXGUlJJyjt8NCR6G4P3a71b4yrBVhT54eOwrwFpJJCqedKqUgS/mbk3NmNdrcULgLnV6Z/5K4w==}
 
   '@roblox-ts/luau-ast@2.0.0':
     resolution: {integrity: sha512-cmMi093IdwBOLVxwuordhM8AmtbyTIyRpsTbB0D/JauidW4SXsQRQowSwWjHo4QP0DRJBXvOIlxtqEQi50uNzQ==}
@@ -585,7 +587,7 @@ snapshots:
 
   '@rbxts/services@1.6.0': {}
 
-  '@rbxts/types@1.0.963': {}
+  '@rbxts/types@1.0.964': {}
 
   '@roblox-ts/luau-ast@2.0.0': {}
 
