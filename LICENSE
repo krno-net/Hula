@@ -1,0 +1,39 @@
+Copyright (c) 2026 Krno. All Rights Reserved.
+
+HULA SOURCE-AVAILABLE LICENSE
+
+1. Limited License Grant
+Subject to the terms of this License, Krno grants you a limited, revocable,
+non-exclusive, non-transferable, non-sublicensable license to download, install,
+and run unmodified copies of Hula solely for building, testing, and shipping
+your own Roblox projects.
+
+2. Restrictions
+Except as expressly permitted in Section 1, you may not, in whole or in part:
+- copy, reproduce, or mirror Hula for redistribution;
+- modify, adapt, translate, or create derivative works based on Hula;
+- distribute, sublicense, sell, rent, lease, or otherwise transfer Hula to
+  any third party; or
+- publish or host modified forks of Hula, in source or compiled form,
+without prior written permission from Krno.
+
+3. Ownership
+Krno retains all right, title, and interest in and to Hula, including all
+intellectual property rights therein. No rights are granted by implication,
+estoppel, or otherwise except as expressly stated in this License.
+
+4. Disclaimer of Warranty and Limitation of Liability
+HULA IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL KRNO OR ITS
+CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN
+CONNECTION WITH HULA OR THE USE OR OTHER DEALINGS IN HULA.
+
+5. Third-Party Notices
+This repository includes third-party open-source components that remain governed
+by their own respective licenses:
+- shadcn-html component stylesheets and registry assets in
+  `packages/cli/registry` are licensed under the MIT License
+  (Copyright (c) 2026 Cody Lindley). See
+  `packages/cli/registry/LICENSE-shadcn-html` for the full license text.

@@ -1,0 +1,34 @@
+{
+	"name": "@hula/core",
+	"version": "0.1.0",
+	"private": true,
+	"license": "SEE LICENSE IN LICENSE",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/krno-net/Hula.git",
+		"directory": "packages/core"
+	},
+	"main": "out/init.luau",
+	"types": "out/index.d.ts",
+	"files": [
+		"out"
+	],
+	"scripts": {
+		"build": "rbxtsc --type package",
+		"watch": "rbxtsc --type package -w"
+	},
+	"peerDependencies": {
+		"@rbxts/react": "17.3.13-ts.1",
+		"@rbxts/react-roblox": "17.3.13-ts.1",
+		"@rbxts/services": "1.6.0"
+	},
+	"devDependencies": {
+		"@rbxts/compiler-types": "3.0.0-types.0",
+		"@rbxts/react": "17.3.13-ts.1",
+		"@rbxts/react-roblox": "17.3.13-ts.1",
+		"@rbxts/services": "1.6.0",
+		"@rbxts/types": "1.0.963",
+		"roblox-ts": "3.0.0",
+		"typescript": "5.5.3"
+	}
+}

@@ -1,0 +1,110 @@
+/* Hula shadcn Component Showcase & Stress Test layout.
+   All theme tokens come from shadcn-html's theme.css (.dark / :root). */
+
+.site {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-size: 14px;
+}
+
+.site p, .site h1, .site h2, .site h3 { margin: 0; }
+.muted { color: var(--muted-foreground); }
+.small { font-size: 12px; }
+.num { font-family: var(--font-mono); }
+.row { display: flex; align-items: center; gap: 10px; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.line { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.panel { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.panel .card-title { font-size: 15px; }
+
+/* -- Top bar ------------------------------------------------------ */
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.brand {
+  padding: 0 14px 0 0;
+  border: none;
+  background-color: transparent;
+  color: var(--foreground);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.divider { display: inline-block; width: 1px; height: 16px; background-color: var(--border); }
+
+.main { flex: 1; height: 1px; overflow-y: auto; }
+.page { display: flex; flex-direction: column; align-items: center; gap: 32px; padding: 28px 0 48px; }
+.container { width: 100%; max-width: 1200px; padding: 0 24px; }
+.page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.page-title { margin-bottom: 4px; font-size: 26px; font-weight: 700; }
+
+/* -- Components showcase ------------------------------------------ */
+.components-page { height: 100%; min-height: 0; overflow: hidden; align-items: stretch; }
+.components-page .app-sidebar { height: 100%; }
+.components-page .sidebar-content { flex: 1; height: 1px; overflow-y: auto; }
+.components-main { flex: 1; width: 1px; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 56px; padding: 24px 32px 48px; }
+.components-section { display: flex; flex-direction: column; gap: 16px; }
+.components-head { display: flex; align-items: flex-start; gap: 12px; }
+.components-preview {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 200px;
+  padding: 32px 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.components-install { align-self: flex-start; }
+.demo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.demo-stack { display: flex; flex-direction: column; gap: 10px; }
+
+/* -- Stress test -------------------------------------------------- */
+.stress-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.stress-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+}
+.stress-value {
+  font-size: 22px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+.stress-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stress-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.stress-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+@media (max-width: 760px) {
+  .site { font-size: 13px; }
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .container { padding: 0 14px; }
+  .stress-metrics { grid-template-columns: repeat(2, 1fr); }
+  .stress-cards-grid { grid-template-columns: repeat(2, 1fr); }
+}

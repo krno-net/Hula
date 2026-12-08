@@ -1,0 +1,20 @@
+{
+	"name": "hula-monorepo",
+	"private": true,
+	"license": "SEE LICENSE IN LICENSE",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/krno-net/Hula.git"
+	},
+	"packageManager": "pnpm@12.21.0",
+	"scripts": {
+		"build": "pnpm --dir packages/core build && pnpm --dir examples/starter exec rbxtsc",
+		"test": "node packages/core/tests/emulator.test.mjs && bun packages/core/tests/engine.bench.ts && bun packages/core/tests/roblox-sim.test.ts && bun test packages/core/tests/roblox-emulator/full-suite.test.ts",
+		"emulator": "bun packages/core/tests/roblox-emulator/dev-server.ts",
+		"browser:proxy": "bun scripts/browser-proxy.ts",
+		"cloud": "bun packages/cloud/src/server.ts",
+		"cloud:mcp": "bun packages/cloud/src/mcp.ts",
+		"test:cloud": "bun test ./packages/cloud/cloud.test.ts --timeout 20000",
+		"test:studio": "node scripts/studio-test.mjs"
+	}
+}

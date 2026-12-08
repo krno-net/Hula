@@ -1,0 +1,3 @@
+# @rbxts/react needs its @rbxts-js internals next to it in node_modules (see its README, 'Usage with PNPM').
+publicHoistPattern:
+  - '*@rbxts*'

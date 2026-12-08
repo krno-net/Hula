@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to Hula are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-08
+
+Initial public source-available release.
+
+### Added
+
+- **`@hula/core` (`packages/core`):**
+  - CSS parser, selector matcher, and cascade engine (`StyleEngine`) supporting `:has()`, `:not()`, `:is()`, `:where()`, nesting, `@layer`, `@media`, custom properties, `calc()`, `oklch()`, transitions, `@starting-style`, and `@keyframes`.
+  - HTML-to-Roblox React renderer (`Hula`, `HulaProvider`) with Flexbox/grid layout, popovers, `<dialog>` modals, anchor positioning, `<details name>` groups, custom cursors (`CursorManager`), scroll isolation (`ScrollManager`), and zero-asset built-in icons (`IconRegistry`).
+  - Deterministic `mount()` / `unmount()` lifecycle API with live `updateCss()` support and `HulaErrorBoundary`.
+  - HTML parser and renderer (`parseHtml`, `HtmlView`) plus programmatic web-parity spec (`HULA_WEB_PARITY_SPEC`).
+  - Headless Roblox UI emulator, simulation tests, and engine benchmark suite.
+- **`hula` CLI (`packages/cli`):**
+  - `hula create` project and library module scaffolder (`--module`).
+  - `hula add` component installer backed by the MIT-licensed `shadcn-html` CSS and React component registry (`packages/cli/registry`).
+  - `hula dev` and `hula build` Rojo workflows.
+  - `hula export` single-file and split (`--runtime`, `--app`) Luau VFS bundler.
+- **`@hula/cloud` (`packages/cloud`):**
+  - Local-development-only compile server (`pnpm cloud`), polling hot-reload loader, and stdio MCP bridge (`pnpm cloud:mcp`).
+- **Examples and documentation:**
+  - `examples/starter` showcase project with `shadcn-html` components and stress test.
+  - Web-parity specification (`docs/WEB_PARITY_SPEC.md`) and public repository docs (`README.md`, `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`).

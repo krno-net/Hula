@@ -1,0 +1,23 @@
+{
+	"name": "hula-starter",
+	"private": true,
+	"version": "0.0.0",
+	"scripts": {
+		"dev": "hula dev",
+		"build": "hula build",
+		"add": "hula add"
+	},
+	"dependencies": {
+		"@hula/core": "link:../../packages/core",
+		"@rbxts/react": "17.3.13-ts.1",
+		"@rbxts/react-roblox": "17.3.13-ts.1",
+		"@rbxts/services": "1.6.0"
+	},
+	"devDependencies": {
+		"@rbxts/compiler-types": "3.0.0-types.0",
+		"@rbxts/types": "1.0.963",
+		"hula": "link:../../packages/cli",
+		"roblox-ts": "3.0.0",
+		"typescript": "5.5.3"
+	}
+}
