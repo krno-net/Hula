@@ -1,19 +1,16 @@
-// Project scaffolder for `hula create <dir> [--module]`.
+// Project scaffolder for `hula init [dir] [--module] [--local]` (alias: `hula create`).
 // Supports standard Roblox apps AND Rayfield-style single-folder module libraries exportable to a single-file loadstring bundle.
 
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { CLI_TARBALL, CORE_TARBALL, releaseTarballUrl } from "./updater.mjs";
 
 function writeFile(dest, content) {
 	mkdirSync(dirname(dest), { recursive: true });
 	writeFileSync(dest, content, "utf8");
 }
 
-function copyIfExists(from, dest) {
-	if (!existsSync(from)) return;
-	mkdirSync(dirname(dest), { recursive: true });
-	copyFileSync(from, dest);
-}
+export const starterStyles = ["theme.css", "components/button.css", "components/card.css", "components/switch.css"];
 
 const MODULE_INDEX_TSX = `// Rayfield-style Hula UI Library entrypoint.
 // Export any functions/classes you want callers to use after \`local Lib = loadstring(game:HttpGet("..."))()\`.
@@ -178,11 +175,33 @@ root.render(
 );
 `;
 
-export function createProject(targetDir, { isModule, registryDir }) {
+function toPosixLink(fromDir, targetDir) {
+	const rel = relative(fromDir, targetDir).replaceAll("\\", "/");
+	const normalized = rel.startsWith(".") ? rel : `./${rel}`;
+	return `link:${normalized}`;
+}
+
+export function createProject(targetDir, { isModule, registryDir, hulaVersion = "0.1.0", local = false, cliDir } = {}) {
 	const dir = resolve(targetDir);
 	const name = basename(dir).toLowerCase().replace(/[^a-z0-9-_]/g, "-") || "hula-project";
 	if (existsSync(join(dir, "hula.json"))) {
 		throw new Error(`${targetDir} already contains a hula.json`);
+	}
+
+	let coreSpec;
+	let cliSpec;
+	if (local) {
+		const packagesRoot = resolve(cliDir ?? dirname(registryDir), "..");
+		const coreDir = join(packagesRoot, "core");
+		const localCliDir = join(packagesRoot, "cli");
+		if (!existsSync(join(coreDir, "package.json"))) {
+			throw new Error("--local requires running hula from a local Hula repository checkout");
+		}
+		coreSpec = toPosixLink(dir, coreDir);
+		cliSpec = toPosixLink(dir, localCliDir);
+	} else {
+		coreSpec = releaseTarballUrl(hulaVersion, CORE_TARBALL);
+		cliSpec = releaseTarballUrl(hulaVersion, CLI_TARBALL);
 	}
 
 	const pkg = {
@@ -194,9 +213,10 @@ export function createProject(targetDir, { isModule, registryDir }) {
 			build: "hula build",
 			export: "hula export",
 			add: "hula add",
+			"update:hula": "hula update",
 		},
 		dependencies: {
-			"@hula/core": "workspace:*",
+			"@hula/core": coreSpec,
 			"@rbxts/react": "17.3.13-ts.1",
 			"@rbxts/react-roblox": "17.3.13-ts.1",
 			"@rbxts/services": "1.6.0",
@@ -204,7 +224,7 @@ export function createProject(targetDir, { isModule, registryDir }) {
 		devDependencies: {
 			"@rbxts/compiler-types": "3.0.0-types.0",
 			"@rbxts/types": "1.0.963",
-			hula: "workspace:*",
+			hula: cliSpec,
 			"roblox-ts": "3.0.0",
 			typescript: "5.5.3",
 		},
@@ -276,9 +296,10 @@ export function createProject(targetDir, { isModule, registryDir }) {
 	writeFile(join(dir, "hula.json"), JSON.stringify(hulaJson, null, "\t") + "\n");
 
 	// Starter styles from registry
-	copyIfExists(join(registryDir, "theme.css"), join(dir, "src/shared/styles/theme.css"));
-	for (const comp of ["button", "card", "switch"]) {
-		copyIfExists(join(registryDir, "components", `${comp}.css`), join(dir, `src/shared/styles/components/${comp}.css`));
+	for (const style of starterStyles) {
+		const dest = join(dir, "src/shared/styles", style);
+		mkdirSync(dirname(dest), { recursive: true });
+		copyFileSync(join(registryDir, style), dest);
 	}
 
 	if (isModule) {

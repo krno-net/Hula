@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate release tag
+        id: tag
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag must match vX.Y.Z (got: ${TAG})"
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${TAG#v}" >> "${GITHUB_OUTPUT}"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+
+      - name: Install, build, and verify
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir examples/starter install --frozen-lockfile --ignore-scripts
+          pnpm build
+          pnpm test
+          pnpm test:cloud
+
+      - name: Stamp package versions and pack release tarballs
+        env:
+          RELEASE_VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.env.RELEASE_VERSION;
+            for (const file of ["packages/core/package.json", "packages/cli/package.json"]) {
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+              pkg.version = ver;
+              fs.writeFileSync(file, JSON.stringify(pkg, null, "\t") + "\n");
+            }
+          '
+          mkdir -p release-dist
+          pnpm --dir packages/core pack --pack-destination ../../release-dist
+          pnpm --dir packages/cli pack --pack-destination ../../release-dist
+          mv "release-dist/hula-core-${RELEASE_VERSION}.tgz" release-dist/hula-core.tgz
+          mv "release-dist/hula-${RELEASE_VERSION}.tgz" release-dist/hula-cli.tgz
+          bun run pack:create release-dist
+          (cd release-dist && sha256sum hula-core.tgz hula-cli.tgz create-hula.tgz > SHA256SUMS.txt)
+          ls -lh release-dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-dist/hula-core.tgz release-dist/hula-cli.tgz release-dist/create-hula.tgz release-dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG}" release-dist/hula-core.tgz release-dist/hula-cli.tgz release-dist/create-hula.tgz release-dist/SHA256SUMS.txt \
+              --title "Hula ${TAG}" \
+              --generate-notes
+          fi

@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// hula create <dir> [--module] | hula add <theme|component...> | hula dev | hula build | hula export [--entry <path>] [--out <file>]
+// hula init [dir] [--module] [--local] [--tag vX.Y.Z] | hula add <theme|component...> | hula update [--check] [--to vX.Y.Z] | hula dev | hula build | hula export | hula --version
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, readdirSync, readFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exportBundle, exportRuntimeBundle, exportUserAppBundle } from "./bundle.mjs";
+import { startDev } from "./dev.mjs";
 import { createProject } from "./scaffold.mjs";
+import { checkForUpdateNotice, updateProject } from "./updater.mjs";
 
-const registry = join(dirname(fileURLToPath(import.meta.url)), "registry");
+const cliDir = dirname(fileURLToPath(import.meta.url));
+const registry = join(cliDir, "registry");
+const cliVersion = JSON.parse(readFileSync(join(cliDir, "package.json"), "utf8")).version;
 const [command, ...args] = process.argv.slice(2);
 
 function fail(message) {
@@ -62,9 +66,9 @@ function add(names, overwrite) {
 
 const children = new Set();
 
-function run(cmd, cmdArgs) {
+function run(cmd, cmdArgs, cwd = process.cwd()) {
 	return new Promise((resolve, reject) => {
-		const child = spawn(cmd, cmdArgs, { stdio: "inherit" });
+		const child = spawn(cmd, cmdArgs, { cwd, stdio: "inherit" });
 		children.add(child);
 		child.on("error", (e) => reject(e.code === "ENOENT" ? new Error(`${cmd} is not installed or not on PATH`) : e));
 		child.on("exit", (code) => {
@@ -86,19 +90,92 @@ function readFlag(list, flag) {
 	return idx >= 0 && idx + 1 < list.length ? list[idx + 1] : undefined;
 }
 
+function positionalArgs(list, valueFlags) {
+	const result = [];
+	for (let i = 0; i < list.length; i += 1) {
+		const arg = list[i];
+		if (valueFlags.has(arg)) {
+			i += 1;
+			continue;
+		}
+		if (!arg.startsWith("--")) result.push(arg);
+	}
+	return result;
+}
+
+const updateNoticePromise =
+	command && !["update", "version", "--version", "-v"].includes(command)
+		? checkForUpdateNotice({ currentVersion: cliVersion })
+		: Promise.resolve(null);
+
+async function printUpdateNotice() {
+	const notice = await updateNoticePromise;
+	if (notice) console.error(notice);
+}
+
 try {
 	switch (command) {
+		case "version":
+		case "--version":
+		case "-v":
+			console.log(`hula v${cliVersion}`);
+			break;
+		case "init":
 		case "create": {
-			const target = args.find((a) => !a.startsWith("--"));
-			if (!target) fail("usage: hula create <dir> [--module]");
+			const [dirArg] = positionalArgs(args, new Set(["--tag"]));
+			const target = dirArg ?? (command === "init" ? "." : undefined);
+			if (!target) fail("usage: hula init [dir] [--module] [--local] [--tag vX.Y.Z]");
 			const isModule = args.includes("--module");
-			const created = createProject(target, { isModule, registryDir: registry });
+			const local = args.includes("--local");
+			const tag = readFlag(args, "--tag") ?? cliVersion;
+			const created = createProject(target, {
+				isModule,
+				registryDir: registry,
+				hulaVersion: tag,
+				local,
+				cliDir,
+			});
 			console.log(`created ${isModule ? "module" : "app"} project "${created.name}" in ${created.dir}`);
+			const cdStep = target === "." ? "" : `cd ${target} && `;
 			if (isModule) {
-				console.log(`next: cd ${target} && pnpm install && pnpm export`);
+				console.log(`next: ${cdStep}pnpm install && pnpm export`);
 			} else {
-				console.log(`next: cd ${target} && pnpm install && pnpm dev`);
+				console.log(`next: ${cdStep}pnpm install && pnpm dev`);
 			}
+			await printUpdateNotice();
+			break;
+		}
+		case "update": {
+			const result = await updateProject({
+				cwd: process.cwd(),
+				currentVersion: cliVersion,
+				targetTag: readFlag(args, "--to"),
+				checkOnly: args.includes("--check"),
+				noInstall: args.includes("--no-install"),
+				runInstall: (pm, pmArgs, cwd) => run(pm, pmArgs, cwd),
+			});
+			if (result.mode === "global") {
+				if (result.isNewer) {
+					console.log(`update available: v${result.currentVersion} -> ${result.targetTag}`);
+					console.log(`global CLI update: pnpm add -g ${result.cliUrl}`);
+				} else {
+					console.log(`hula v${result.currentVersion} is up to date (latest: ${result.targetTag}).`);
+				}
+				break;
+			}
+			if (!result.changed) {
+				console.log(`project is already on ${result.targetTag}.`);
+				break;
+			}
+			if (result.checkOnly) {
+				console.log(`update available: v${result.installedVersion} -> ${result.targetTag}. Run "hula update" to apply.`);
+				break;
+			}
+			console.log(`updated @hula/core and hula: v${result.installedVersion} -> ${result.targetTag}`);
+			if (!result.installed) {
+				console.log(`next: run "${result.packageManager} install" to finish upgrading.`);
+			}
+			console.log("note: files in src/ were kept untouched; rollback anytime with git checkout package.json.");
 			break;
 		}
 		case "add":
@@ -107,15 +184,16 @@ try {
 				args.includes("--all") ? [...registryItems().keys()] : args.filter((a) => !a.startsWith("--")),
 				args.includes("--overwrite"),
 			);
+			await printUpdateNotice();
 			break;
 		case "dev":
-			// roblox-ts recompiles on save, rojo serve pushes the output into Studio.
-			await run("rojo", ["--version"]); // fail before starting the watcher, so it is not left running alone
-			await Promise.all([run("rbxtsc", ["-w"]), run("rojo", ["serve"])]);
+			await printUpdateNotice();
+			await startDev(run);
 			break;
 		case "build":
 			await run("rbxtsc", []);
 			await run("rojo", ["build", "-o", "game.rbxl"]);
+			await printUpdateNotice();
 			break;
 		case "export": {
 			const config = existsSync("hula.json") ? readConfig() : {};
@@ -142,10 +220,13 @@ try {
 			} else {
 				console.log(`loadstring usage: local Lib = loadstring(game:HttpGet("<url-to-${result.outputPath}>"))()`);
 			}
+			await printUpdateNotice();
 			break;
 		}
 		default:
-			fail("usage: hula create <dir> [--module] | hula add <component...> [--overwrite] | hula dev | hula build | hula export [--entry <path>] [--out <file>]");
+			fail(
+				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula build | hula export | hula --version",
+			);
 	}
 } catch (e) {
 	stopChildren();

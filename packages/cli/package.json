@@ -9,6 +9,15 @@
 		"directory": "packages/cli"
 	},
 	"type": "module",
+	"files": [
+		"hula.mjs",
+		"dev.mjs",
+		"scaffold.mjs",
+		"bundle.mjs",
+		"updater.mjs",
+		"registry",
+		"README.md"
+	],
 	"bin": {
 		"hula": "./hula.mjs"
 	}

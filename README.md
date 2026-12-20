@@ -65,9 +65,33 @@ const handle = mount(<Counter />, {
 
 ### Prerequisites
 
-- Node.js 20+ and `pnpm`
-- `bun` (for running the headless test suite and local dev tools)
+- Node.js 20+ and Bun for generated projects
+- `pnpm` for building this repository
 - `rojo` on `PATH` (when syncing directly into Roblox Studio)
+
+### Create a project with Bun
+
+From a built Hula checkout, use a new or empty folder outside the workspace.
+
+```sh
+bun run create-hula ../my-game
+cd ../my-game
+bun install
+bun dev
+```
+
+This links the project to the local CLI and compiled core. Keep the checkout in place. If the core has no compiled output yet, run `pnpm --dir packages/core build` first.
+
+Once `create-hula` is published on npm and its matching GitHub Release is available, the standalone command will be
+
+```sh
+bun create hula@latest my-game
+cd my-game
+bun install
+bun dev
+```
+
+`bun dev` watches TypeScript and serves the project through Rojo. Connect the Rojo plugin in Studio and press Play. Use `bun run build` to create `game.rbxl`. For a reusable library, append `--module` to the creation command and use `bun run export` after installing.
 
 ### Build and test the workspace
 
@@ -86,14 +110,43 @@ pnpm dev
 
 Connect the Rojo plugin in Roblox Studio (default port `34872`) and press Play. Edits to `.css` files apply live through Rojo.
 
+### Start a new project (from GitHub Releases)
+
+Once a release is available, you can also run the CLI directly from GitHub.
+
+```sh
+npx -y -p https://github.com/krno-net/Hula/releases/latest/download/hula-cli.tgz hula init my-app
+cd my-app
+pnpm install
+pnpm dev
+```
+
+Or install the CLI globally once:
+
+```sh
+pnpm add -g https://github.com/krno-net/Hula/releases/latest/download/hula-cli.tgz
+hula init my-app
+```
+
+Every scaffolded project pins `@hula/core` and `hula` to an exact GitHub Release tag (`vX.Y.Z`) so upstream updates never break your project unexpectedly. When a newer release is published, the CLI prints a one-line notice (cached 24 hours; set `HULA_NO_UPDATE_CHECK=1` to silence) and upgrades cleanly with:
+
+```sh
+hula update --check             # check if a newer release is available
+hula update                     # bump @hula/core and hula to the latest release and install
+hula update --to v0.2.0         # pin or roll back to a specific release tag
+```
+
 ### CLI commands
 
 From a Hula project directory (containing `hula.json`):
 
 ```sh
-hula create my-app              # scaffold a new Hula project (--module for a reusable library)
+hula init [dir]                 # scaffold a new Hula project (--module for a reusable library, --local for a repo checkout)
+hula create <dir>               # alias for hula init
 hula add theme button dialog    # copy shadcn-html CSS and React wrappers from the registry
 hula add --all                  # add every component in the registry
+hula update [--check] [--to vX.Y.Z]  # upgrade pinned @hula/core and hula release tarballs safely
+hula --version                  # print the installed CLI version
 hula dev                        # watch mode: rbxtsc -w + rojo serve
 hula build                      # compile and build game.rbxl via Rojo
 hula export                     # export a single-file Luau bundle
@@ -101,12 +154,19 @@ hula export --runtime           # export the shared Hula + React runtime bundle
 hula export --app               # export a user app bundle that attaches to a runtime bundle
 ```
 
+### Publishing a new release
+
+The [release workflow](.github/workflows/release.yml) builds and tests a semver tag, then attaches `hula-core.tgz`, `hula-cli.tgz`, `create-hula.tgz` and `SHA256SUMS.txt` to the GitHub Release. All three packages use the tag version.
+
+Publishing the initializer to npm is a separate maintainer action. Verify the release checksums and test installation of both GitHub assets before publishing the exact `create-hula.tgz` from that release. The initializer pins generated projects to those URLs.
+
 ## Packages
 
 | Package | Path | Description |
 | --- | --- | --- |
 | `@hula/core` | `packages/core` | CSS parser and cascade engine (`StyleEngine`), HTML-to-Roblox React renderer, `mount()` / `HulaProvider` / `DocumentRegistry` / `IconRegistry` / `HtmlView`, `HULA_WEB_PARITY_SPEC`, and headless Roblox UI emulator. |
 | `hula` | `packages/cli` | CLI for project scaffolding, `shadcn-html` registry management (`packages/cli/registry`), Rojo dev/build workflows, and single-file or split Luau bundle export. |
+| `create-hula` | `packages/cli/create-hula.mjs` | Bun initializer packaged from the same templates as `hula init`. |
 | `@hula/cloud` | `packages/cloud` | **Strictly for local development.** Local compile server (`pnpm cloud` on `127.0.0.1:4180`), hot-reload loader, and stdio MCP server (`pnpm cloud:mcp`). Not intended or hardened for public internet exposure. |
 | Starter example | `examples/starter` | Example Roblox project demonstrating `shadcn-html` components, performance stress test, and live Rojo sync. |
 

@@ -8,8 +8,10 @@
 	},
 	"packageManager": "pnpm@12.21.0",
 	"scripts": {
+		"create-hula": "bun packages/cli/create-hula.mjs --local",
+		"pack:create": "bun packages/cli/pack-create.mjs",
 		"build": "pnpm --dir packages/core build && pnpm --dir examples/starter exec rbxtsc",
-		"test": "node packages/core/tests/emulator.test.mjs && bun packages/core/tests/engine.bench.ts && bun packages/core/tests/roblox-sim.test.ts && bun test packages/core/tests/roblox-emulator/full-suite.test.ts",
+		"test": "node packages/core/tests/emulator.test.mjs && node --test packages/cli/cli.test.mjs packages/cli/create-hula.test.mjs && bun packages/core/tests/engine.bench.ts && bun packages/core/tests/roblox-sim.test.ts && bun test packages/core/tests/roblox-emulator/full-suite.test.ts",
 		"emulator": "bun packages/core/tests/roblox-emulator/dev-server.ts",
 		"browser:proxy": "bun scripts/browser-proxy.ts",
 		"cloud": "bun packages/cloud/src/server.ts",
