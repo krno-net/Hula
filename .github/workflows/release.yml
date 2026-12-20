@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -12,20 +18,22 @@ jobs:
   release:
     runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Validate release tag
         id: tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
           if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release tag must match vX.Y.Z (got: ${TAG})"
+            echo "Release tag must match vX.Y.Z"
             exit 1
           fi
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "version=${TAG#v}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -73,10 +81,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" release-dist/hula-core.tgz release-dist/hula-cli.tgz release-dist/create-hula.tgz release-dist/SHA256SUMS.txt --clobber
-          else
-            gh release create "${TAG}" release-dist/hula-core.tgz release-dist/hula-cli.tgz release-dist/create-hula.tgz release-dist/SHA256SUMS.txt \
-              --title "Hula ${TAG}" \
-              --generate-notes
-          fi
+          gh release create "${TAG}" release-dist/hula-core.tgz release-dist/hula-cli.tgz release-dist/create-hula.tgz release-dist/SHA256SUMS.txt \
+            --verify-tag --title "Hula ${TAG}" --generate-notes

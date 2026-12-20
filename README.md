@@ -158,6 +158,8 @@ hula export --app               # export a user app bundle that attaches to a ru
 
 The [release workflow](.github/workflows/release.yml) builds and tests a semver tag, then attaches `hula-core.tgz`, `hula-cli.tgz`, `create-hula.tgz` and `SHA256SUMS.txt` to the GitHub Release. All three packages use the tag version.
 
+If a tag exists but its release never started, open **Actions → Release → Run workflow** on `main`. Enter the existing tag, for example `v0.1.1`. The workflow builds that tag and refuses to overwrite a published release.
+
 Publishing the initializer to npm is a separate maintainer action. Verify the release checksums and test installation of both GitHub assets before publishing the exact `create-hula.tgz` from that release. The initializer pins generated projects to those URLs.
 
 ## Packages

@@ -4,6 +4,9 @@ dist/
 coverage/
 .hula-cloud/
 .references/
+/.gitby-desktop/
+/.gitby.desktop/
+/prompts/
 .env
 .env.*
 !.env.example
