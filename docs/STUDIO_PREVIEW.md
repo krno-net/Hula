@@ -9,15 +9,15 @@ You need Node.js 20+, Bun, Rojo on your PATH, the Rojo Studio plugin and a Hula 
 
 ## Upgrade an existing app
 
-The v0.1.1 and v0.2.0 packages do not include Studio preview. From the project directory containing `hula.json` and `bun.lock`, run these commands once the [v0.2.1 release](https://github.com/krno-net/Hula/releases/tag/v0.2.1) is available.
+The v0.1.1 and v0.2.0 packages do not include Studio preview. For preview and agent access, upgrade to the [Agent Update](AGENT_UPDATE.md) from the project directory containing `hula.json` and `bun.lock`. If you already have v0.3.0 or newer, skip the package update.
 
 ```sh
-bun run update:hula --check --to v0.2.1
-bun run update:hula --to v0.2.1
+bun run update:hula --check --to v0.3.0
+bun run update:hula --to v0.3.0
 bun run hula --version
 ```
 
-Check for `hula v0.2.1`. The update changes the CLI and core package pins and runs the package manager. If installation stops after the pins change, run `bun install` and check the version again. Your source and `hula.json` stay intact.
+Check for `hula v0.3.0`. The update changes the CLI and core package pins and runs the package manager. If installation stops after the pins change, run `bun install` and check the version again. Your source and `hula.json` stay intact.
 
 ### Share your component with Studio
 
@@ -71,6 +71,10 @@ bun run hula cursor Lead --clear
 ```
 
 The v0.1.1 and v0.2.0 starters had no target IDs. Add them or use an existing `id`, `data-component` or `data-hula-id`. An agent must send its selection explicitly. Local cursors expire after 20 seconds. See [cursor sources and limits](../packages/cli/studio/README.md#show-a-selection) for Hula Cloud.
+
+## Let an agent review the preview
+
+[Add the project guide](AGENT_UPDATE.md#give-your-agent-the-project-guide) so an agent can find hot reload instructions in your app. The [Agent Update](AGENT_UPDATE.md) provides separate opt-in access to inspect the open dock, capture a viewport mirror and send test input. A cursor alone does not grant this access.
 
 ## Troubleshooting
 

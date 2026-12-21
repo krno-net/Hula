@@ -46,6 +46,14 @@ Local cursors expire after 20 seconds. Resend to keep a selection visible. The s
 - `presence: false` disables the feed.
 - `"presence": "my-project"` relays that project's existing Hula Cloud cursors from the local server on port 4180. Use its MCP `set_cursor` and `clear_cursor` tools. Only the CLI reads the loopback presence endpoint.
 
+## Agent Update
+
+From the app folder, run `bun run hula agent setup` with the updated CLI to add [hot reload and review instructions](../guide-app.md) for coding agents. Use `--print` to read them without writing files. Setup leaves the Studio connection unchanged.
+
+Set `"agent": true` inside the `studioPreview` object, rebuild the plugin, restart Studio and open Preview. Click **Agent** to allow local inspection, screenshots and test input until the dock closes. Only enable access for trusted projects and tools. See the [Agent Update guide](https://github.com/krno-net/Hula/blob/main/docs/AGENT_UPDATE.md).
+
+[agent.mjs](agent.mjs) handles CLI commands and saved evidence. [agent-mcp.mjs](agent-mcp.mjs) exposes them over stdio. [agent-bridge.mjs](agent-bridge.mjs) coordinates one request through Rojo and localhost with [Agent.luau](Agent.luau). [Inspect.luau](Inspect.luau) reads the dock tree. [Capture.luau](Capture.luau) guards the mirrored viewport region. [agent-image.mjs](agent-image.mjs) encodes PNGs and [agent-report.mjs](agent-report.mjs) validates, audits and compares layouts.
+
 ## How it works
 
 [preview.mjs](preview.mjs) references the existing `default.project.json` from a temporary Rojo project. It needs one unmapped service, either ServerStorage or ServerScriptService, for a non-archivable HulaPreview folder. [presence.mjs](presence.mjs) supplies the optional JSON StringValue. The normal build and export use the original project. The dock does not insert a permanent GUI into StarterGui.

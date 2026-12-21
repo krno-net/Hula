@@ -3,12 +3,16 @@ local RunService = game:GetService("RunService")
 if not RunService:IsEdit() then return end
 
 local Presence = require(script.Presence)
+local Agent = require(script.Agent)
 local storage = game:GetService("ReplicatedStorage")
 local server = game:GetService("ServerStorage")
 local starter = game:GetService("StarterPlayer")
 local toolbar = plugin:CreateToolbar("Hula")
 local button = toolbar:CreateButton("HulaPreview", "Preview this trusted Hula app in Edit mode", "", "Preview")
 button.ClickableWhenViewportHidden = true
+local agentButton = toolbar:CreateButton("HulaAgent", "Allow local inspection, screenshots and test input for this preview", "", "Agent")
+agentButton.ClickableWhenViewportHidden = true
+agentButton.Enabled = false
 local info = DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, true, 640, 420, 240, 160)
 local widget = plugin:CreateDockWidgetPluginGuiAsync("HulaPreview", info)
 local title = "Hula Preview"
@@ -47,11 +51,13 @@ local function mount(view, marker)
 		enableZoom = false,
 		onDocument = function(doc)
 			if view.closed then return end
+			view.document = doc
 			if view.unbind then view.unbind() end
 			view.unbind = Presence.bind(marker, doc.presence)
 		end,
 		onError = function(message)
 			if view.closed then return end
+			view.document = nil
 			widget.Title = title .. " (render error, see Output)"
 			warn("[Hula] " .. tostring(message))
 		end,
@@ -82,7 +88,9 @@ local function start(marker, client)
 	local function reload()
 		pending = nil
 		disconnect()
+		if current then current.dirty = true end
 		local function queue()
+			if current then current.dirty = true end
 			if pending then task.cancel(pending) end
 			pending = task.delay(0.2, reload)
 		end
@@ -128,8 +136,26 @@ local function start(marker, client)
 	end
 	local lostMarker = marker.AncestryChanged:Connect(close)
 	local lostClient = client.AncestryChanged:Connect(close)
+	local unbindAgent
+	agentButton.Enabled = marker:FindFirstChild("AgentRequest") ~= nil
+	local toggle = agentButton.Click:Connect(function()
+		if unbindAgent then
+			unbindAgent()
+			unbindAgent = nil
+		else
+			unbindAgent = Agent.bind(marker, widget, function()
+				if current and not current.dirty and current.document then return current end
+				return nil
+			end)
+		end
+		agentButton:SetActive(unbindAgent ~= nil)
+	end)
 	pending = task.defer(reload)
 	return function()
+		toggle:Disconnect()
+		if unbindAgent then unbindAgent() end
+		agentButton:SetActive(false)
+		agentButton.Enabled = false
 		lostMarker:Disconnect()
 		lostClient:Disconnect()
 		if pending then task.cancel(pending) end

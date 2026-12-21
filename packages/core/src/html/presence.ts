@@ -226,10 +226,18 @@ export class PresenceManager {
 	}
 
 	/** Lists all currently registered component target keys (useful for inspection / tooling). */
-	listTargets(): string[] {
+	listTargets(limit = math.huge): string[] {
 		const keys: string[] = [];
-		for (const [k] of this.targets) keys.push(k);
+		for (const [k] of this.targets) {
+			if (keys.size() >= limit) break;
+			keys.push(k);
+		}
 		return keys;
+	}
+
+	/** Resolve a registered name for the Studio inspector without exposing the target map. */
+	getTarget(key: string) {
+		return this.targets.get(key);
 	}
 
 	/** Cleans up every connection, overlay frame, and map on unmount. */

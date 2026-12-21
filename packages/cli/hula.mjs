@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { exportBundle, exportRuntimeBundle, exportUserAppBundle } from "./bundle.mjs";
 import { startDev } from "./dev.mjs";
 import { updateCursor } from "./studio/presence.mjs";
-import { createProject } from "./scaffold.mjs";
+import { runAgent } from "./studio/agent.mjs";
+import { createProject, installGuide, projectGuide } from "./scaffold.mjs";
 import { checkForUpdateNotice, updateProject } from "./updater.mjs";
 
 const cliDir = dirname(fileURLToPath(import.meta.url));
@@ -23,6 +24,19 @@ function fail(message) {
 function readConfig() {
 	if (!existsSync("hula.json")) fail("no hula.json here. Run this from a Hula project folder.");
 	return JSON.parse(readFileSync("hula.json", "utf8"));
+}
+
+function setupGuide(args) {
+	if (args.length > 2 || (args.length === 2 && args[1] !== "--print")) fail("usage: hula agent setup [--print]");
+	const config = readConfig();
+	if (!config || typeof config !== "object" || Array.isArray(config) || !existsSync("package.json")) {
+		fail("Run setup from a Hula project with a valid hula.json and package.json.");
+	}
+	// Older app projects can omit mode. Never assume a library has a client.
+	const mode = config.mode === undefined && existsSync("src/client") ? "app" : config.mode;
+	const guide = projectGuide(mode);
+	if (args[1] === "--print") process.stdout.write(guide);
+	else console.log(installGuide(process.cwd(), guide));
 }
 
 // The registry is shadcn-html's own CSS (see registry/SOURCE and registry/LICENSE-shadcn-html), plus React
@@ -105,7 +119,7 @@ function positionalArgs(list, valueFlags) {
 }
 
 const updateNoticePromise =
-	command && !["update", "version", "--version", "-v", "cursor", "studio-plugin"].includes(command)
+	command && !["update", "version", "--version", "-v", "cursor", "agent", "studio-plugin"].includes(command)
 		? checkForUpdateNotice({ currentVersion: cliVersion })
 		: Promise.resolve(null);
 
@@ -137,6 +151,7 @@ try {
 				cliDir,
 			});
 			console.log(`created ${isModule ? "module" : "app"} project "${created.name}" in ${created.dir}`);
+			console.log(created.guideMessage);
 			const cdStep = target === "." ? "" : `cd ${target} && `;
 			if (isModule) {
 				console.log(`next: ${cdStep}pnpm install && pnpm export`);
@@ -189,6 +204,9 @@ try {
 			break;
 		case "dev":
 			await printUpdateNotice();
+			if (existsSync("hula.json") && !existsSync("AGENTS.md")) {
+				console.log("For project instructions, run hula agent setup or preview them with hula agent setup --print.");
+			}
 			await startDev(run, process.cwd(), existsSync("hula.json") ? readConfig() : {});
 			break;
 		case "studio-plugin": {
@@ -198,6 +216,14 @@ try {
 			console.log(`Built ${dest}. Copy it to Studio's local Plugins Folder and restart Studio.`);
 			break;
 		}
+		case "agent":
+			if (args[0] === "setup") {
+				setupGuide(args);
+			} else if (args.length === 1 && args[0] === "mcp") {
+				const { serve } = await import("./studio/agent-mcp.mjs");
+				await serve(process.cwd(), cliVersion);
+			} else console.log(JSON.stringify(await runAgent(process.cwd(), args), null, 2));
+			break;
 		case "cursor":
 			updateCursor(process.cwd(), args);
 			break;
@@ -236,7 +262,7 @@ try {
 		}
 		default:
 			fail(
-				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula studio-plugin | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
+				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula studio-plugin | hula agent setup [--print] | hula agent <command> | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
 			);
 	}
 } catch (e) {

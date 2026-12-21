@@ -4,10 +4,10 @@ Command-line scaffolding, component registry, and single-file Luau bundler for H
 
 ## Create a project
 
-With the published initializer and matching GitHub Release, use a new or empty directory.
+Use the GitHub release to create a project in a new or empty directory.
 
 ```sh
-bun create hula@latest my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.3.0/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
@@ -19,13 +19,20 @@ In the source checkout, build the core and run `bun run create-hula ../my-game` 
 
 Use [Studio preview](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md) for live client components, CSS and agent selections in Edit mode. The app template shares `src/client/App.tsx` between the game and the preview. In an existing Bun app, `bun run update:hula` updates the packages and leaves your components and `hula.json` intact.
 
+## Agent setup and hot reload
+
+Starting in v0.3.0, the initializer and `hula init` create an `AGENTS.md` file for coding agents. In an existing project, run `bun run hula agent setup` with the updated CLI. Existing instructions stay intact. Use `bun run hula agent setup --print` to see the text without writing files.
+
+The [app guide](guide-app.md) covers hot reload with Rojo, the Studio plugin and visual checks. The [module guide](guide-module.md) covers exports and testing in a host app. Setup leaves Studio access off by default. See the [Agent Update](https://github.com/krno-net/Hula/blob/main/docs/AGENT_UPDATE.md) for older CLI versions and MCP configuration.
+
 ## Source layout
 
 | Path | What it holds |
 |---|---|
-| [hula.mjs](hula.mjs) | CLI entry point (`init`/`create`, `add`, `update`, `dev`, `studio-plugin`, `cursor`, `build`, `export`, `--version`) |
+| [hula.mjs](hula.mjs) | CLI entry point (`init`/`create`, `add`, `update`, `dev`, `studio-plugin`, `agent`, `cursor`, `build`, `export`, `--version`) |
 | [dev.mjs](dev.mjs) | Start the TypeScript watcher and Rojo server and close any preview session |
 | [studio/](studio/README.md) | Preview settings, temporary Rojo project, local plugin and cursor feed |
+| [agent.test.mjs](agent.test.mjs) | Agent Update tests for the one-shot bridge, PNG output, audits, comparisons and MCP |
 | [studio.test.luau](studio.test.luau) | Agent validation, count limits and expiry with the Luau CLI |
 | [create-hula.mjs](create-hula.mjs) | Bun entry point, destination checks and next steps for apps and modules |
 | [pack-create.mjs](pack-create.mjs) | Build the standalone initializer from the CLI version, starter styles, licenses and shared scaffolder |

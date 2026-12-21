@@ -20,6 +20,6 @@ Translates HTML elements, interactive semantics, CSS layout, motion, visuals, an
 | [scroll.ts](scroll.ts) | Nested `ScrollingFrame` hover isolation and Ctrl-zoom scroll suppression via `src/input.ts` |
 | [icons.ts](icons.ts) | `IconRegistry` for Roblox asset IDs, remote PNG icons, inline SVGs, and glyph fallbacks |
 | [blur.ts](blur.ts) | Experimental `backdrop-filter: blur()` camera quad and depth-of-field manager |
-| [presence.ts](presence.ts) | Live cursor and target highlight overlays driven by `DocumentRegistry.presence` |
+| [presence.ts](presence.ts) | Live cursor and target highlights plus bounded target lookup for the Studio inspector |
 | [parseHtml.ts](parseHtml.ts) | Runtime HTML5 parser, entity decoder, and URL resolver |
 | [ua.ts](ua.ts) | Supported HTML tag list and default user-agent stylesheet |

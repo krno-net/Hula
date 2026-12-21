@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -31,7 +31,8 @@ const initializer = join(cliDir, "create-hula.mjs");
 test("Studio preview is opt-in and only accepts app modules and local presence sources", () => {
 	assert.equal(previewOptions({}), undefined);
 	assert.equal(previewOptions({ studioPreview: false }), undefined);
-	assert.deepEqual(previewOptions({ studioPreview: true }), { entry: "App", styles: "styles", presence: true });
+	assert.deepEqual(previewOptions({ studioPreview: true }), { entry: "App", styles: "styles", presence: true, agent: false });
+	assert.throws(() => previewOptions({ studioPreview: { agent: "yes" } }), /boolean/);
 	assert.throws(() => previewOptions({ mode: "module", studioPreview: true }), /needs an app/);
 	for (const studioPreview of [null, [], "yes", { typo: true }, { entry: "../server" }, { presence: "https://example.org" }]) {
 		assert.throws(() => previewOptions({ studioPreview }));
@@ -60,6 +61,7 @@ test("Studio preview serves the app through a disposable project and cleans up o
 		assert.equal(tree.$path, project);
 		assert.deepEqual(read(tree.$path).syncRules, [{ pattern: "*.css", use: "text" }]);
 		const marker = tree.ServerStorage.HulaPreview;
+		assert.equal(marker.AgentRequest, undefined);
 		assert.deepEqual(marker.$attributes, { Entry: "screens/Home", Styles: "styles" });
 		assert.equal(marker.$properties.Archivable, false);
 		feed = marker.Agents.$path;
@@ -153,6 +155,9 @@ test("Bun initializer validates input and preserves existing projects", () => {
 		assert.equal(module.status, 0, module.stderr);
 		assert.match(module.stdout, /cd 'my library'\nbun install\nbun run export/);
 		assert.ok(existsSync(join(dir, "my library/src/shared/index.tsx")));
+		const guide = readFileSync(join(dir, "my library/AGENTS.md"), "utf8");
+		assert.match(guide, /bun run export/);
+		assert.doesNotMatch(guide, /studio-plugin|agent inspect/);
 		assert.equal(invoke("my library").status, 1);
 		writeFileSync(join(dir, "bun.lock"), "");
 		assert.equal(detectPackageManager(dir), "bun");
@@ -208,6 +213,55 @@ test("initializing an existing app never overwrites a preview entry or partially
 	assert.equal(existsSync(join(dir, "hula.json")), false);
 });
 
+test("agent setup uses the scaffold guide, preserves instructions and leaves preview off", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "hula-guide-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const guide = join(dir, "AGENTS.md");
+	const config = join(dir, "hula.json");
+	const setup = (...args) => spawnSync(process.execPath, [hulaBin, "agent", "setup", ...args], { cwd: dir, encoding: "utf8" });
+	assert.equal(setup().status, 1);
+	assert.equal(existsSync(guide), false);
+	const custom = "# Our instructions\n";
+	writeFileSync(guide, custom);
+	createProject(dir, { registryDir });
+	const original = readFileSync(config, "utf8");
+	assert.match(setup().stdout, /kept.*AGENTS\.md.*--print/i);
+	assert.equal(readFileSync(guide, "utf8"), custom);
+	rmSync(guide);
+	const preview = setup("--print");
+	assert.equal(preview.status, 0, preview.stderr);
+	assert.match(preview.stdout, /bun run hula studio-plugin/);
+	assert.match(preview.stdout, /bun run hula agent screenshot/);
+	assert.equal(setup("--force").status, 1);
+	assert.equal(existsSync(guide), false);
+	assert.equal(setup().status, 0);
+	assert.equal(setup().status, 0);
+	assert.equal(readFileSync(guide, "utf8"), preview.stdout);
+	assert.equal(readFileSync(config, "utf8"), original);
+	assert.equal(JSON.parse(original).studioPreview, false);
+	rmSync(guide);
+	writeFileSync(config, '{"styles":"shared/styles"}');
+	assert.equal(setup("--print").stdout, preview.stdout);
+	writeFileSync(config, '{"mode":"module"}');
+	assert.match(setup("--print").stdout, /src\/shared\/index\.tsx/);
+	for (const invalid of ['{"mode":"other"}', "null", "[]", "{"]) {
+		writeFileSync(config, invalid);
+		assert.equal(setup().status, 1);
+		assert.equal(existsSync(guide), false);
+	}
+});
+
+test("agent setup leaves dangling guide symlinks untouched", { skip: process.platform === "win32" }, (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "hula-guide-link-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const target = join(dir, "missing");
+	symlinkSync(target, join(dir, "AGENTS.md"));
+	createProject(dir, { registryDir });
+	const result = spawnSync(process.execPath, [hulaBin, "agent", "setup"], { cwd: dir, encoding: "utf8" });
+	assert.match(result.stdout, /kept.*AGENTS\.md/i);
+	assert.equal(existsSync(target), false);
+});
+
 test("createProject pins GitHub Release tarballs by default and supports --local links", () => {
 	const dir = mkdtempSync(join(tmpdir(), "hula-cli-scaffold-"));
 	try {
@@ -248,6 +302,8 @@ test("hula --version and hula init work end-to-end via CLI", () => {
 		});
 		assert.equal(init.status, 0, init.stderr);
 		assert.match(init.stdout, /created app project "demo-game"/);
+		assert.match(init.stdout, /AGENTS\.md/);
+		assert.match(readFileSync(join(dir, "demo-game/AGENTS.md"), "utf8"), /bun dev/);
 		const pkg = JSON.parse(readFileSync(join(dir, "demo-game/package.json"), "utf8"));
 		assert.equal(pkg.dependencies["@hula/core"], `${RELEASE_DOWNLOAD_BASE}/v0.2.5/${CORE_TARBALL}`);
 	} finally {

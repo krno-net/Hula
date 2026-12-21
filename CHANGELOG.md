@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+### Agent Update
+
+- New projects include an `AGENTS.md` guide for live development or module exports. Existing projects can run `hula agent setup` to add it or `hula agent setup --print` to review it.
+- [Opt-in Studio feedback](docs/AGENT_UPDATE.md) adds dock inspection, audit findings, viewport mirror screenshots and layout comparisons to the CLI and a project-scoped MCP server.
+- Test hover, click and scroll inside the open preview. Closing the dock turns off agent access.
+
 ## [0.2.1] - 2026-12-21
 
 ### Added

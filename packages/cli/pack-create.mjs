@@ -24,7 +24,7 @@ try {
 	writeFileSync(join(stage, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
 	copyFileSync(join(cliDir, "../../LICENSE"), join(stage, "LICENSE"));
 	copyFileSync(join(cliDir, "README.md"), join(stage, "README.md"));
-	for (const file of ["create-hula.mjs", "scaffold.mjs", "updater.mjs"]) {
+	for (const file of ["create-hula.mjs", "scaffold.mjs", "updater.mjs", "guide-app.md", "guide-module.md"]) {
 		copyFileSync(join(cliDir, file), join(stage, file));
 	}
 	for (const file of ["LICENSE-shadcn-html", "SOURCE", ...starterStyles]) {

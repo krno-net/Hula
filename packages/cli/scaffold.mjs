@@ -1,7 +1,7 @@
 // Project scaffolder for `hula init [dir] [--module] [--local]` (alias: `hula create`).
 // Supports standard Roblox apps AND Rayfield-style single-folder module libraries exportable to a single-file loadstring bundle.
 
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CLI_TARBALL, CORE_TARBALL, releaseTarballUrl } from "./updater.mjs";
 
@@ -11,6 +11,22 @@ function writeFile(dest, content) {
 }
 
 export const starterStyles = ["theme.css", "components/button.css", "components/card.css", "components/switch.css"];
+
+// Both initializers and existing projects use the same public, mode-specific guide.
+export function projectGuide(mode) {
+	if (mode !== "app" && mode !== "module") throw new Error('Expected mode "app" or "module" in hula.json.');
+	return readFileSync(new URL(`./guide-${mode}.md`, import.meta.url), "utf8");
+}
+
+export function installGuide(dir, guide) {
+	try {
+		writeFile(join(dir, "AGENTS.md"), guide);
+		return "Created AGENTS.md with Hula development instructions.";
+	} catch (error) {
+		if (error.code !== "EEXIST") throw error;
+		return "Kept existing AGENTS.md. Run hula agent setup --print to review the Hula instructions.";
+	}
+}
 
 const MODULE_INDEX_TSX = `// Rayfield-style Hula UI Library entrypoint.
 // Export any functions/classes you want callers to use after \`local Lib = loadstring(game:HttpGet("..."))()\`.
@@ -301,6 +317,7 @@ export function createProject(targetDir, { isModule, registryDir, hulaVersion = 
 		? { mode: "module", entry: "ReplicatedStorage/TS", styles: "shared/styles" }
 		: { mode: "app", styles: "shared/styles", studioPreview: false };
 
+	const guide = projectGuide(hulaJson.mode);
 	writeFile(join(dir, "package.json"), JSON.stringify(pkg, null, "\t") + "\n");
 	writeFile(join(dir, "tsconfig.json"), JSON.stringify(tsconfig, null, "\t") + "\n");
 	writeFile(join(dir, "default.project.json"), JSON.stringify(defaultProject, null, "\t") + "\n");
@@ -315,5 +332,5 @@ export function createProject(targetDir, { isModule, registryDir, hulaVersion = 
 
 	for (const [file, contents] of Object.entries(entries)) writeFile(join(dir, file), contents);
 
-	return { dir, name, isModule };
+	return { dir, name, isModule, guideMessage: installGuide(dir, guide) };
 }

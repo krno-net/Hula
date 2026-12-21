@@ -14,6 +14,8 @@
 		"dev.mjs",
 		"studio",
 		"scaffold.mjs",
+		"guide-app.md",
+		"guide-module.md",
 		"bundle.mjs",
 		"updater.mjs",
 		"registry",

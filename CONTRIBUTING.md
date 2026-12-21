@@ -36,3 +36,4 @@ If you have permission to work on Hula source locally:
    ```
 4. Keep HTML, CSS, attribute, and icon behavior aligned with [docs/WEB_PARITY_SPEC.md](docs/WEB_PARITY_SPEC.md).
 5. Keep changes focused, avoid breaking Roblox GUI invariants (such as placing scale-sized children inside `AutomaticSize` parents or relying on `setfenv`), and include regression tests for bug fixes.
+6. For UI changes, review the rendered result before reporting visual success. Follow the [Agent Update review workflow](docs/AGENT_UPDATE.md#review-an-edit), including a narrow viewport and the affected interactive states. Identify whether evidence came from Studio, a viewport mirror or the emulator. If visual review was unavailable, report that gap.

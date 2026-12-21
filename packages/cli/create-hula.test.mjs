@@ -50,6 +50,11 @@ test("bun create hula@latest resolves the packed initializer and pins both Hula 
 		});
 		assert.ok(served, "Bun must use this test's archive");
 		assert.match(stdout, /bun install\nbun dev/);
+		assert.match(stdout, /AGENTS\.md/);
+		const guide = readFileSync(join(dir, "game/AGENTS.md"), "utf8");
+		assert.match(guide, /studioPreview/);
+		assert.match(guide, /bun run hula agent inspect/);
+		assert.match(guide, /Rojo/);
 		const pkg = JSON.parse(readFileSync(join(dir, "game/package.json"), "utf8"));
 		const release = `https://github.com/krno-net/Hula/releases/download/v${version}`;
 		assert.equal(pkg.dependencies["@hula/core"], release + "/hula-core.tgz");

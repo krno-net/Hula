@@ -12,6 +12,12 @@ Open **Plugins → Hula → Preview** to interact with your UI in Edit mode. You
 
 [Set up Studio preview](docs/STUDIO_PREVIEW.md) with Hula v0.2.1 or newer.
 
+### Agent Update
+
+Give an agent visual feedback from your open preview. It can inspect the live layout, flag clipped text and overlapping controls, send test clicks, and compare the results of an edit. Screenshots use a temporary copy of the UI in Studio's viewport. Access is off by default and ends when the dock closes.
+
+Starting with v0.3.0, new projects include an `AGENTS.md` guide. It tells coding agents how to [set up hot reload](#live-development-and-hot-reload), open a screenshot and check the result after each change. For an existing project, [upgrade and add the guide](docs/AGENT_UPDATE.md#give-your-agent-the-project-guide). Rebuild the Studio plugin to get the Agent button.
+
 ## Highlights
 
 - **Real CSS in Roblox:** selectors including `:has()`, `:not()`, `:is()`, `:where()`, `+`, `~`, state pseudos, CSS nesting, `@layer`, `@media`, custom properties, `calc()`, `oklch()`, transitions, `@starting-style`, and `@keyframes`.
@@ -79,35 +85,29 @@ const handle = mount(<Counter />, {
 
 ### Create a project with Bun
 
-From a built Hula checkout, use a new or empty folder outside the workspace.
+Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.3.0) to create a project in a new or empty folder.
 
 ```sh
-bun run create-hula ../my-game
-cd ../my-game
-bun install
-bun dev
-```
-
-This links the project to the local CLI and compiled core. Keep the checkout in place. If the core has no compiled output yet, run `pnpm --dir packages/core build` first.
-
-Once `create-hula` is published on npm and its matching GitHub Release is available, the standalone command will be
-
-```sh
-bun create hula@latest my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.3.0/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
 ```
 
+For local development from a Hula checkout, run `pnpm --dir packages/core build` and `bun run create-hula ../my-game` from the repository root instead. This links the project to the local CLI and compiled core. Keep the checkout in place.
+
 `bun dev` watches TypeScript and serves the project through Rojo. Connect the Rojo plugin in Studio and press Play to run the game. Use `bun run build` to create `game.rbxl`. For a reusable library, append `--module` to the creation command and use `bun run export` after installing.
 
-### Preview an app in Studio Edit mode
+### Live development and hot reload
 
 Using a v0.1.1 or v0.2.0 project? [Upgrade the app and split out its UI component](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) first. The updater preserves your source files.
 
-In a v0.2.1 app, set `"studioPreview": true` in `hula.json`. Build the local Studio plugin once with `bun run hula studio-plugin`. Move `HulaPreview.rbxm` to Studio's Plugins Folder and restart Studio. Run `bun dev`, connect Rojo in a trusted place, and click **Plugins → Hula → Preview**.
+1. In a trusted app, set `"studioPreview": true` in `hula.json`. Preserve any custom preview settings.
+2. Run `bun run hula studio-plugin` once per plugin version. Move `HulaPreview.rbxm` to Studio's **Plugins Folder** and restart Studio.
+3. Start or restart `bun dev`. Connect the Rojo plugin to the address it prints. Open **Plugins → Hula → Preview** in Edit mode. Leave `LoadStringEnabled` off.
+4. Save a label change in `src/client/App.tsx`. The dock remounts the client UI and resets its state. Edit CSS under `src/shared/styles` to see styles update independently. Use Play separately to check player data and gameplay.
 
-The dock runs your project's `App` ModuleScript without Play or `loadstring`. Try `bun run hula cursor Lead welcome editing` in another terminal to highlight the starter card. See [Studio preview](packages/cli/studio/README.md) for existing projects, cursor sources and limitations.
+Try `bun run hula cursor Lead welcome editing` in another terminal to highlight the starter card. For inspection, screenshots and input, [connect an agent with the CLI or MCP](docs/AGENT_UPDATE.md#connect-the-preview). The [Hula Cloud loader](docs/AGENT_UPDATE.md#hula-cloud-hot-reload) is a separate option for projects that already use `loadstring`.
 
 ### Build and test the workspace
 
@@ -166,6 +166,10 @@ hula --version                  # print the installed CLI version
 hula dev                        # watch mode: rbxtsc -w + rojo serve
 hula studio-plugin              # build HulaPreview.rbxm with Rojo
 hula cursor Lead welcome editing # highlight the welcome element during preview
+hula agent setup                # add AGENTS.md if absent, or use --print to read the guide
+hula agent inspect              # inspect the open dock with Agent enabled
+hula agent screenshot           # save a PNG and layout for visual review
+hula agent mcp                  # serve preview tools over stdio
 hula build                      # compile and build game.rbxl via Rojo
 hula export                     # export a single-file Luau bundle
 hula export --runtime           # export the shared Hula + React runtime bundle
@@ -193,6 +197,7 @@ Publishing the initializer to npm is a separate maintainer action. Verify the re
 ## Documentation and Policies
 
 - [Studio preview guide](docs/STUDIO_PREVIEW.md) covers setup, upgrading an app, highlighting an element and troubleshooting.
+- [Agent Update](docs/AGENT_UPDATE.md) covers visual feedback, privacy and the review workflow.
 - [Web-Parity Specification](docs/WEB_PARITY_SPEC.md): exact HTML tags, CSS properties, attributes, and built-in icons supported across web preview and Roblox Studio.
 - [Contributing](CONTRIBUTING.md): issue reporting guidelines and contribution terms.
 - [Security Policy](SECURITY.md): how to report security vulnerabilities privately and security scope notes.

@@ -40,6 +40,7 @@ function main(args) {
 		local,
 	});
 	console.log(`Created Hula ${project.isModule ? "module" : "app"} in ${project.dir}`);
+	console.log(project.guideMessage);
 	if (target !== ".") console.log(`cd '${target.replaceAll("'", "'\\''")}'`);
 	console.log("bun install");
 	console.log(project.isModule ? "bun run export" : "bun dev");
