@@ -1,0 +1,7 @@
+{
+	"name": "HulaPreview",
+	"tree": {
+		"$path": "plugin.server.luau",
+		"Presence": { "$path": "Presence.luau" }
+	}
+}

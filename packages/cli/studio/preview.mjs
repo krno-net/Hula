@@ -1,0 +1,69 @@
+// Serve an isolated Rojo project. The shipping project file is never edited.
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { openPresence } from "./presence.mjs";
+
+export function previewOptions(config) {
+	const value = config.studioPreview;
+	if (value === undefined || value === false) return;
+	if (config.mode === "module") throw new Error("studioPreview needs an app with a client component.");
+	const options = value === true ? {} : value;
+	if (!options || typeof options !== "object" || Array.isArray(options) ||
+		Object.keys(options).some((k) => k !== "entry" && k !== "presence")) {
+		throw new Error("studioPreview must be a boolean or an object with entry and presence.");
+	}
+	const { entry = "App", presence = true } = options;
+	const styles = config.styles ?? "shared/styles";
+	const validPath = (path) => typeof path === "string" && path.length <= 160 && /^[\w-]+(?:\/[\w-]+)*$/.test(path);
+	if (!validPath(entry) || !validPath(styles) || !styles.startsWith("shared/")) {
+		throw new Error("Use a module path under src/client (e.g. App) and a styles path under shared/.");
+	}
+	if (typeof presence !== "boolean" && (typeof presence !== "string" || !/^[\w-]{1,64}$/.test(presence))) {
+		throw new Error("studioPreview.presence must be a boolean or a local Hula Cloud project ID.");
+	}
+	return { entry, styles: styles.slice("shared/".length), presence };
+}
+
+export function openPreview(cwd, options) {
+	const { entry, styles, presence } = options;
+	if (![".luau", ".lua", "/init.luau", "/init.lua"].some((suffix) => existsSync(join(cwd, "out/client", entry + suffix)))) {
+		throw new Error(`Missing preview module. Export function App() from src/client/${entry}.tsx and keep PlayerGui in main.client.tsx.`);
+	}
+	const projectPath = resolve(cwd, "default.project.json");
+	const { tree, syncRules, globIgnorePaths, ...settings } = JSON.parse(readFileSync(projectPath, "utf8"));
+	if (!tree?.StarterPlayer?.StarterPlayerScripts?.TS || !tree.ReplicatedStorage?.TS || !tree.ReplicatedStorage.rbxts_include) {
+		throw new Error("Studio preview requires the Hula starter Rojo layout.");
+	}
+	// Keep Rojo's sync rules relative to the original project, including CSS text files.
+	// Never add a second copy of a service already mapped by the game.
+	if (tree.ServerStorage?.HulaPreview || tree.ServerScriptService?.HulaPreview) {
+		throw new Error("HulaPreview is already in use in the Rojo project.");
+	}
+	const service = ["ServerStorage", "ServerScriptService"].find((name) => !tree[name]);
+	if (!service) throw new Error("Studio preview needs either ServerStorage or ServerScriptService free in the Rojo project.");
+	const temp = mkdtempSync(join(tmpdir(), "hula-preview-"));
+	let feed;
+	const close = () => {
+		feed?.stop();
+		rmSync(temp, { recursive: true, force: true });
+	};
+	try {
+		const marker = {
+			$className: "Folder",
+			$properties: { Archivable: false },
+			$attributes: { Entry: entry, Styles: styles },
+		};
+		if (presence !== false) {
+			feed = openPresence(cwd, temp, presence);
+			marker.Agents = { $path: feed.path };
+		}
+		const path = join(temp, "preview.project.json");
+		const overlay = { $path: projectPath, [service]: { HulaPreview: marker } };
+		writeFileSync(path, JSON.stringify({ ...settings, tree: overlay }));
+		return { path, close };
+	} catch (error) {
+		close();
+		throw error;
+	}
+}

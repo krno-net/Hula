@@ -54,7 +54,8 @@ test("bun create hula@latest resolves the packed initializer and pins both Hula 
 		const release = `https://github.com/krno-net/Hula/releases/download/v${version}`;
 		assert.equal(pkg.dependencies["@hula/core"], release + "/hula-core.tgz");
 		assert.equal(pkg.devDependencies.hula, release + "/hula-cli.tgz");
-		assert.match(readFileSync(join(dir, "game/src/client/main.client.tsx"), "utf8"), /Hello Hula/);
+		assert.match(readFileSync(join(dir, "game/src/client/main.client.tsx"), "utf8"), /import \{ App \} from "\.\/App"/);
+		assert.match(readFileSync(join(dir, "game/src/client/App.tsx"), "utf8"), /Hello Hula/);
 		assert.ok(readFileSync(join(dir, "game/src/shared/styles/components/button.css")).length);
 	} finally {
 		registry.close();

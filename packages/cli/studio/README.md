@@ -1,0 +1,53 @@
+# Studio preview
+
+Preview the same `App` that runs in the game in a resizable Studio dock. This feature is opt-in for Hula apps using the starter Rojo layout. It uses standard Rojo and native ModuleScripts. Leave `LoadStringEnabled` off.
+
+> [!WARNING]
+> Only open Preview for projects and dependencies you trust. Studio executes the synced component and its imports in plugin context. Avoid game mutations and network calls in preview components.
+
+## First use
+
+1. From an app using this CLI, run `bun run hula studio-plugin`. It builds `HulaPreview.rbxm` with Rojo and refuses to replace an existing file.
+2. Open Studio's **Plugins Folder**, move the file there and restart Studio. Rebuild and replace it when the plugin source changes.
+3. In the app's `hula.json`, set `studioPreview` to `true`. Keep your other settings.
+4. Run `bun dev`. Connect the Rojo plugin to the server it prints. In Edit mode, click **Plugins → Hula → Preview**. Check Studio's Output if loading fails.
+
+Edit `src/client/App.tsx` to change the component. Client module edits remount the app and reset React state. Hula watches CSS under `src/shared/styles` separately. Restart Studio after changing cached shared code or runtime dependencies. Close the dock to unmount. Stop the dev command before switching projects.
+
+## Existing apps
+
+Follow the [migration guide for v0.1.1 and v0.2.0](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) to upgrade the packages. Check `bun run hula --version` for v0.2.1 or newer. Add target IDs to older components before using the example cursors.
+
+Move the UI function and its imports into `src/client/App.tsx` and export it as `export function App()`. Import it with `import { App } from "./App"` in `main.client.tsx`. Keep the player lookup, ScreenGui, portal and provider there. The dock supplies a dark HulaProvider with global zoom shortcuts disabled. The component and its imports must work without a local player.
+
+For another entry, use an object instead of `true`. This example previews the named `App` export in `src/client/screens/Home.tsx`.
+
+```json
+{
+  "mode": "app",
+  "styles": "shared/styles",
+  "studioPreview": { "entry": "screens/Home", "presence": true }
+}
+```
+
+## Show a selection
+
+In another terminal in the app directory, a person or agent can send a target matching an element's `id`, `data-component` or `data-hula-id`.
+
+```sh
+bun run hula cursor Lead welcome editing
+bun run hula cursor Lead action looking
+bun run hula cursor Lead --clear
+```
+
+Local cursors expire after 20 seconds. Resend to keep a selection visible. The states are `looking`, `editing`, `loading`, `done` and `idle`. The plugin displays up to 16 agents. It receives explicit selections only. Anyone connected to the same place may see the synced data.
+
+- `presence: true` uses the local CLI. This is the default when preview is enabled.
+- `presence: false` disables the feed.
+- `"presence": "my-project"` relays that project's existing Hula Cloud cursors from the local server on port 4180. Use its MCP `set_cursor` and `clear_cursor` tools. Only the CLI reads the loopback presence endpoint.
+
+## How it works
+
+[preview.mjs](preview.mjs) references the existing `default.project.json` from a temporary Rojo project. It needs one unmapped service, either ServerStorage or ServerScriptService, for a non-archivable HulaPreview folder. [presence.mjs](presence.mjs) supplies the optional JSON StringValue. The normal build and export use the original project. The dock does not insert a permanent GUI into StarterGui.
+
+[plugin.project.json](plugin.project.json) builds [plugin.server.luau](plugin.server.luau) and [Presence.luau](Presence.luau). Run `luau packages/cli/studio.test.luau` from the checkout to check snapshot validation. To verify in Studio, edit a label, change its CSS, move and clear a cursor, then close and reopen the dock. Check that only one preview is active and that Play still mounts the game UI.

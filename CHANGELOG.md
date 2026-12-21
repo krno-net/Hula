@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-21
+
+### Added
+
+- [Studio preview](docs/STUDIO_PREVIEW.md) runs an app's client component in a Studio dock using stock Rojo and ModuleScripts. Set `studioPreview` in `hula.json` and build the plugin with `hula studio-plugin`.
+- `hula cursor` highlights an element during preview. The optional local Hula Cloud relay also accepts explicit agent selections.
+
+### Changed
+
+- New apps share `src/client/App.tsx` between the dock and the game. Existing apps keep their files and can [migrate the entry](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) when enabling preview.
+- The CLI checks for existing scaffold files before writing and explains how to retry a package install that stopped after updating the pins.
+
+## [0.2.0] - 2026-12-21
+
+This tag points to the earlier CLI. Use v0.2.1 or newer for Studio preview.
+
 ## [0.1.0] - 2026-12-08
 
 Initial public source-available release.

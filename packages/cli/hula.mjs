@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exportBundle, exportRuntimeBundle, exportUserAppBundle } from "./bundle.mjs";
 import { startDev } from "./dev.mjs";
+import { updateCursor } from "./studio/presence.mjs";
 import { createProject } from "./scaffold.mjs";
 import { checkForUpdateNotice, updateProject } from "./updater.mjs";
 
@@ -104,7 +105,7 @@ function positionalArgs(list, valueFlags) {
 }
 
 const updateNoticePromise =
-	command && !["update", "version", "--version", "-v"].includes(command)
+	command && !["update", "version", "--version", "-v", "cursor", "studio-plugin"].includes(command)
 		? checkForUpdateNotice({ currentVersion: cliVersion })
 		: Promise.resolve(null);
 
@@ -164,7 +165,7 @@ try {
 				break;
 			}
 			if (!result.changed) {
-				console.log(`project is already on ${result.targetTag}.`);
+				console.log(`package.json already pins ${result.targetTag}. If installation was interrupted, run "${result.packageManager} install".`);
 				break;
 			}
 			if (result.checkOnly) {
@@ -175,7 +176,7 @@ try {
 			if (!result.installed) {
 				console.log(`next: run "${result.packageManager} install" to finish upgrading.`);
 			}
-			console.log("note: files in src/ were kept untouched; rollback anytime with git checkout package.json.");
+			console.log("Your src/ files and hula.json were kept unchanged.");
 			break;
 		}
 		case "add":
@@ -188,7 +189,17 @@ try {
 			break;
 		case "dev":
 			await printUpdateNotice();
-			await startDev(run);
+			await startDev(run, process.cwd(), existsSync("hula.json") ? readConfig() : {});
+			break;
+		case "studio-plugin": {
+			const dest = "HulaPreview.rbxm";
+			if (args.length || existsSync(dest)) fail("Run hula studio-plugin in a folder without HulaPreview.rbxm.");
+			await run("rojo", ["build", join(cliDir, "studio/plugin.project.json"), "-o", dest]);
+			console.log(`Built ${dest}. Copy it to Studio's local Plugins Folder and restart Studio.`);
+			break;
+		}
+		case "cursor":
+			updateCursor(process.cwd(), args);
 			break;
 		case "build":
 			await run("rbxtsc", []);
@@ -225,7 +236,7 @@ try {
 		}
 		default:
 			fail(
-				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula build | hula export | hula --version",
+				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula studio-plugin | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
 			);
 	}
 } catch (e) {

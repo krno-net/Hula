@@ -1,13 +1,13 @@
 // Project scaffolder for `hula init [dir] [--module] [--local]` (alias: `hula create`).
 // Supports standard Roblox apps AND Rayfield-style single-folder module libraries exportable to a single-file loadstring bundle.
 
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CLI_TARBALL, CORE_TARBALL, releaseTarballUrl } from "./updater.mjs";
 
 function writeFile(dest, content) {
 	mkdirSync(dirname(dest), { recursive: true });
-	writeFileSync(dest, content, "utf8");
+	writeFileSync(dest, content, { encoding: "utf8", flag: "wx" });
 }
 
 export const starterStyles = ["theme.css", "components/button.css", "components/card.css", "components/switch.css"];
@@ -136,24 +136,18 @@ export function CreateWindow(options: WindowOptions): WindowHandle {
 }
 `;
 
-const APP_MAIN_TSX = `import React from "@rbxts/react";
-import { createPortal, createRoot } from "@rbxts/react-roblox";
-import { Players, ReplicatedStorage } from "@rbxts/services";
-import { Hula, HulaProvider } from "@hula/core";
+const APP_COMPONENT_TSX = `import { Hula } from "@hula/core";
 
-const playerGui = Players.LocalPlayer.WaitForChild("PlayerGui");
-const styles = ReplicatedStorage.WaitForChild("TS").WaitForChild("styles");
-
-function App() {
+export function App() {
 	return (
 		<div style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%">
-			<div class="card" style="width: 24rem">
+			<div id="welcome" class="card" style="width: 24rem">
 				<div class="card-header">
 					<h3 class="card-title">Hello Hula</h3>
-					<p class="card-description">Edit src/client/main.client.tsx to get started.</p>
+					<p class="card-description">Edit src/client/App.tsx to get started.</p>
 				</div>
 				<div class="card-content">
-					<button class="btn" onClick={() => print("Clicked!")}>
+					<button id="action" class="btn" onClick={() => print("Clicked!")}>
 						Click me
 					</button>
 				</div>
@@ -161,7 +155,15 @@ function App() {
 		</div>
 	);
 }
+`;
 
+const APP_MAIN_TSX = `import { createPortal, createRoot } from "@rbxts/react-roblox";
+import { Players, ReplicatedStorage } from "@rbxts/services";
+import { Hula, HulaProvider } from "@hula/core";
+import { App } from "./App";
+
+const playerGui = Players.LocalPlayer.WaitForChild("PlayerGui");
+const styles = ReplicatedStorage.WaitForChild("TS").WaitForChild("styles");
 const root = createRoot(new Instance("Folder"));
 root.render(
 	createPortal(
@@ -184,8 +186,17 @@ function toPosixLink(fromDir, targetDir) {
 export function createProject(targetDir, { isModule, registryDir, hulaVersion = "0.1.0", local = false, cliDir } = {}) {
 	const dir = resolve(targetDir);
 	const name = basename(dir).toLowerCase().replace(/[^a-z0-9-_]/g, "-") || "hula-project";
-	if (existsSync(join(dir, "hula.json"))) {
-		throw new Error(`${targetDir} already contains a hula.json`);
+	const entries = isModule
+		? { "src/shared/index.tsx": MODULE_INDEX_TSX }
+		: { "src/client/App.tsx": APP_COMPONENT_TSX, "src/client/main.client.tsx": APP_MAIN_TSX };
+	const outputs = [
+		"hula.json", "package.json", "tsconfig.json", "default.project.json",
+		...Object.keys(entries), ...starterStyles.map((file) => "src/shared/styles/" + file),
+	];
+	for (const file of outputs) {
+		if (lstatSync(join(dir, file), { throwIfNoEntry: false })) {
+			throw new Error(`${targetDir} already contains ${file}. Choose a new or empty project directory.`);
+		}
 	}
 
 	let coreSpec;
@@ -288,7 +299,7 @@ export function createProject(targetDir, { isModule, registryDir, hulaVersion = 
 
 	const hulaJson = isModule
 		? { mode: "module", entry: "ReplicatedStorage/TS", styles: "shared/styles" }
-		: { mode: "app", styles: "shared/styles" };
+		: { mode: "app", styles: "shared/styles", studioPreview: false };
 
 	writeFile(join(dir, "package.json"), JSON.stringify(pkg, null, "\t") + "\n");
 	writeFile(join(dir, "tsconfig.json"), JSON.stringify(tsconfig, null, "\t") + "\n");
@@ -299,14 +310,10 @@ export function createProject(targetDir, { isModule, registryDir, hulaVersion = 
 	for (const style of starterStyles) {
 		const dest = join(dir, "src/shared/styles", style);
 		mkdirSync(dirname(dest), { recursive: true });
-		copyFileSync(join(registryDir, style), dest);
+		copyFileSync(join(registryDir, style), dest, constants.COPYFILE_EXCL);
 	}
 
-	if (isModule) {
-		writeFile(join(dir, "src/shared/index.tsx"), MODULE_INDEX_TSX);
-	} else {
-		writeFile(join(dir, "src/client/main.client.tsx"), APP_MAIN_TSX);
-	}
+	for (const [file, contents] of Object.entries(entries)) writeFile(join(dir, file), contents);
 
 	return { dir, name, isModule };
 }

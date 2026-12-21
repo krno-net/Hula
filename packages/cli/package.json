@@ -12,6 +12,7 @@
 	"files": [
 		"hula.mjs",
 		"dev.mjs",
+		"studio",
 		"scaffold.mjs",
 		"bundle.mjs",
 		"updater.mjs",

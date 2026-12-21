@@ -288,7 +288,11 @@ export async function updateProject({
 
 	const packageManager = detectPackageManager(cwd);
 	if (!noInstall && typeof runInstall === "function") {
-		await runInstall(packageManager, ["install"], cwd);
+		try {
+			await runInstall(packageManager, ["install"], cwd);
+		} catch (error) {
+			throw new Error(`package.json now pins ${release.tag}, but installation failed. Retry with "${packageManager} install".`, { cause: error });
+		}
 	}
 
 	return {
@@ -298,7 +302,7 @@ export async function updateProject({
 		targetVersion: release.version,
 		targetTag: release.tag,
 		checkOnly: false,
-		installed: !noInstall,
+		installed: !noInstall && typeof runInstall === "function",
 		packageManager,
 	};
 }

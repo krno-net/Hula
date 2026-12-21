@@ -7,6 +7,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createProject } from "./scaffold.mjs";
 import { startDev } from "./dev.mjs";
+import { openPreview, previewOptions } from "./studio/preview.mjs";
+import { openPresence, updateCursor } from "./studio/presence.mjs";
 import {
 	applyReleaseToPackageJson,
 	checkForUpdateNotice,
@@ -25,6 +27,92 @@ const cliDir = dirname(fileURLToPath(import.meta.url));
 const hulaBin = join(cliDir, "hula.mjs");
 const registryDir = join(cliDir, "registry");
 const initializer = join(cliDir, "create-hula.mjs");
+
+test("Studio preview is opt-in and only accepts app modules and local presence sources", () => {
+	assert.equal(previewOptions({}), undefined);
+	assert.equal(previewOptions({ studioPreview: false }), undefined);
+	assert.deepEqual(previewOptions({ studioPreview: true }), { entry: "App", styles: "styles", presence: true });
+	assert.throws(() => previewOptions({ mode: "module", studioPreview: true }), /needs an app/);
+	for (const studioPreview of [null, [], "yes", { typo: true }, { entry: "../server" }, { presence: "https://example.org" }]) {
+		assert.throws(() => previewOptions({ studioPreview }));
+	}
+	assert.throws(() => previewOptions({ studioPreview: true, styles: "shared/../assets" }));
+});
+
+test("Studio preview serves the app through a disposable project and cleans up on failure", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "hula-preview-app-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	createProject(dir, { registryDir });
+	const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+	const project = join(dir, "default.project.json");
+	const original = read(project);
+	assert.equal(read(join(dir, "hula.json")).studioPreview, false);
+	const config = { studioPreview: { entry: "screens/Home" } };
+	const options = previewOptions(config);
+	assert.throws(() => openPreview(dir, options), /screens\/Home.tsx/);
+	mkdirSync(join(dir, "out/client/screens"), { recursive: true });
+	writeFileSync(join(dir, "out/client/screens/Home.luau"), "return {}");
+	let generated, feed;
+	await assert.rejects(startDev(async (command, args) => {
+		if (command !== "rojo" || args[0] !== "serve") return;
+		generated = args[1];
+		const { tree } = read(generated);
+		assert.equal(tree.$path, project);
+		assert.deepEqual(read(tree.$path).syncRules, [{ pattern: "*.css", use: "text" }]);
+		const marker = tree.ServerStorage.HulaPreview;
+		assert.deepEqual(marker.$attributes, { Entry: "screens/Home", Styles: "styles" });
+		assert.equal(marker.$properties.Archivable, false);
+		feed = marker.Agents.$path;
+		assert.deepEqual(read(feed), []);
+		assert.throws(() => openPreview(dir, options), /already active/);
+		updateCursor(dir, ["Lead", "welcome", "editing"], 1000);
+		updateCursor(dir, ["Review", "action"], 1100);
+		assert.deepEqual(read(feed).map((a) => a.target), ["welcome", "action"]);
+		updateCursor(dir, ["Lead", "--clear"], 1200);
+		assert.equal(read(feed)[0].agentId, "Review");
+		updateCursor(dir, ["Lead", "card"], 22000);
+		assert.deepEqual(read(feed).map((a) => a.agentId), ["Lead"]);
+		assert.throws(() => updateCursor(dir, ["Lead", "card", "invalid"]), /Usage/);
+		throw new Error("serve failed");
+	}, dir, config), /serve failed/);
+	assert.equal(existsSync(generated), false);
+	assert.equal(existsSync(feed), false);
+	assert.deepEqual(read(project), original);
+	assert.throws(() => updateCursor(dir, ["Lead", "welcome"]), /Start hula dev/);
+	original.tree.ServerStorage = { $className: "ServerStorage" };
+	writeFileSync(project, JSON.stringify(original));
+	const preview = openPreview(dir, { ...options, presence: false });
+	t.after(preview.close);
+	const overlay = read(preview.path).tree;
+	assert.equal(overlay.ServerStorage, undefined);
+	assert.equal(overlay.ServerScriptService.HulaPreview.Agents, undefined);
+	original.tree.ServerStorage.HulaPreview = { $className: "Folder" };
+	writeFileSync(project, JSON.stringify(original));
+	assert.throws(() => openPreview(dir, options), /already in use/);
+});
+
+test("Studio preview relays only presence fields, expires the snapshot and cancels polling", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "hula-preview-feed-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	let request;
+	t.mock.method(globalThis, "fetch", async (url, options) => {
+		request = { url, options };
+		return Response.json({ agents: [{ agentId: "Lead", target: "card", extra: "omit" }] });
+	});
+	const feed = openPresence(dir, dir, "project-1");
+	try {
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(request.url, "http://127.0.0.1:4180/p/project-1/presence");
+		assert.equal(request.options.redirect, "error");
+		const [agent] = JSON.parse(readFileSync(feed.path, "utf8"));
+		assert.equal(agent.target, "card");
+		assert.equal(agent.extra, undefined);
+		assert.ok(agent.expiresAt > Date.now());
+	} finally {
+		feed.stop();
+	}
+	assert.ok(request.options.signal.aborted);
+});
 
 test("dev waits for the first build, skips it on restart and stops on a compiler failure", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "hula-dev-"));
@@ -106,6 +194,18 @@ test("semver parsing, comparison, and pinned release tarball URLs", () => {
 	assert.equal(extractPinnedVersion(coreUrl), "0.3.1");
 	assert.equal(extractPinnedVersion("link:../Hula/packages/core"), null);
 	assert.throws(() => releaseTarballUrl("0.3.1", "evil.tgz"), /unexpected release asset/);
+});
+
+test("initializing an existing app never overwrites a preview entry or partially scaffolds", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "hula-collision-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	mkdirSync(join(dir, "src/client"), { recursive: true });
+	const entry = join(dir, "src/client/App.tsx");
+	writeFileSync(entry, "export function App() { return undefined; }");
+	assert.throws(() => createProject(dir, { registryDir }), /App\.tsx/);
+	assert.equal(readFileSync(entry, "utf8"), "export function App() { return undefined; }");
+	assert.equal(existsSync(join(dir, "package.json")), false);
+	assert.equal(existsSync(join(dir, "hula.json")), false);
 });
 
 test("createProject pins GitHub Release tarballs by default and supports --local links", () => {
@@ -292,6 +392,30 @@ test("updateProject upgrades only @hula/core and hula pins, preserves user files
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("upgrading a Bun app preserves its old entry and explains how to retry a failed install", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "hula-bun-upgrade-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	createProject(dir, { registryDir, hulaVersion: "0.2.0" });
+	writeFileSync(join(dir, "bun.lock"), "");
+	rmSync(join(dir, "src/client/App.tsx"));
+	const config = JSON.stringify({ mode: "app", styles: "shared/styles" });
+	writeFileSync(join(dir, "hula.json"), config);
+	const entry = join(dir, "src/client/main.client.tsx");
+	writeFileSync(entry, "function App() {}");
+	await assert.rejects(updateProject({
+		cwd: dir,
+		currentVersion: "0.2.0",
+		fetchImpl: async () => makeReleaseResponse("v0.2.1"),
+		runInstall: async () => { throw new Error("offline"); },
+	}), /v0\.2\.1.*bun install/);
+	assert.equal(readFileSync(join(dir, "hula.json"), "utf8"), config);
+	assert.equal(readFileSync(entry, "utf8"), "function App() {}");
+	assert.equal(existsSync(join(dir, "src/client/App.tsx")), false);
+	const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+	assert.equal(pkg.devDependencies.hula, releaseTarballUrl("0.2.1", CLI_TARBALL));
+	assert.equal(pkg.dependencies["@hula/core"], releaseTarballUrl("0.2.1", CORE_TARBALL));
 });
 
 test("applyReleaseToPackageJson preserves unrelated dependencies", () => {

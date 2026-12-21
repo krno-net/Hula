@@ -17,12 +17,16 @@ Install Node.js 20+ and put Rojo on your PATH for live sync. Use `bun run build`
 
 In the source checkout, build the core and run `bun run create-hula ../my-game` from the repository root. This uses local links. Run `bun run pack:create` to build `dist/create-hula.tgz` without publishing it.
 
+Use [Studio preview](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md) for live client components, CSS and agent selections in Edit mode. The app template shares `src/client/App.tsx` between the game and the preview. In an existing Bun app, `bun run update:hula` updates the packages and leaves your components and `hula.json` intact.
+
 ## Source layout
 
 | Path | What it holds |
 |---|---|
-| [hula.mjs](hula.mjs) | CLI entry point (`init`/`create`, `add`, `update`, `dev`, `build`, `export`, `--version`) |
-| [dev.mjs](dev.mjs) | Compile missing output before starting the TypeScript watcher and Rojo server |
+| [hula.mjs](hula.mjs) | CLI entry point (`init`/`create`, `add`, `update`, `dev`, `studio-plugin`, `cursor`, `build`, `export`, `--version`) |
+| [dev.mjs](dev.mjs) | Start the TypeScript watcher and Rojo server and close any preview session |
+| [studio/](studio/README.md) | Preview settings, temporary Rojo project, local plugin and cursor feed |
+| [studio.test.luau](studio.test.luau) | Agent validation, count limits and expiry with the Luau CLI |
 | [create-hula.mjs](create-hula.mjs) | Bun entry point, destination checks and next steps for apps and modules |
 | [pack-create.mjs](pack-create.mjs) | Build the standalone initializer from the CLI version, starter styles, licenses and shared scaffolder |
 | [create-hula.test.mjs](create-hula.test.mjs) | Run Bun against a temporary loopback registry serving only the locally packed initializer |

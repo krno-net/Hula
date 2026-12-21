@@ -91,7 +91,15 @@ bun install
 bun dev
 ```
 
-`bun dev` watches TypeScript and serves the project through Rojo. Connect the Rojo plugin in Studio and press Play. Use `bun run build` to create `game.rbxl`. For a reusable library, append `--module` to the creation command and use `bun run export` after installing.
+`bun dev` watches TypeScript and serves the project through Rojo. Connect the Rojo plugin in Studio and press Play to run the game. Use `bun run build` to create `game.rbxl`. For a reusable library, append `--module` to the creation command and use `bun run export` after installing.
+
+### Preview an app in Studio Edit mode
+
+Using a v0.1.1 or v0.2.0 project? [Upgrade the app and split out its UI component](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) first. The updater preserves your source files.
+
+In a v0.2.1 app, set `"studioPreview": true` in `hula.json`. Build the local Studio plugin once with `bun run hula studio-plugin`. Move `HulaPreview.rbxm` to Studio's Plugins Folder and restart Studio. Run `bun dev`, connect Rojo in a trusted place, and click **Plugins → Hula → Preview**.
+
+The dock runs your project's `App` ModuleScript without Play or `loadstring`. Try `bun run hula cursor Lead welcome editing` in another terminal to highlight the starter card. See [Studio preview](packages/cli/studio/README.md) for existing projects, cursor sources and limitations.
 
 ### Build and test the workspace
 
@@ -133,7 +141,7 @@ Every scaffolded project pins `@hula/core` and `hula` to an exact GitHub Release
 ```sh
 hula update --check             # check if a newer release is available
 hula update                     # bump @hula/core and hula to the latest release and install
-hula update --to v0.2.0         # pin or roll back to a specific release tag
+hula update --to v0.2.1         # pin or roll back to a specific release tag
 ```
 
 ### CLI commands
@@ -148,6 +156,8 @@ hula add --all                  # add every component in the registry
 hula update [--check] [--to vX.Y.Z]  # upgrade pinned @hula/core and hula release tarballs safely
 hula --version                  # print the installed CLI version
 hula dev                        # watch mode: rbxtsc -w + rojo serve
+hula studio-plugin              # build HulaPreview.rbxm with Rojo
+hula cursor Lead welcome editing # highlight the welcome element during preview
 hula build                      # compile and build game.rbxl via Rojo
 hula export                     # export a single-file Luau bundle
 hula export --runtime           # export the shared Hula + React runtime bundle
@@ -174,6 +184,7 @@ Publishing the initializer to npm is a separate maintainer action. Verify the re
 
 ## Documentation and Policies
 
+- [Studio preview guide](docs/STUDIO_PREVIEW.md) covers setup, upgrading an app, highlighting an element and troubleshooting.
 - [Web-Parity Specification](docs/WEB_PARITY_SPEC.md): exact HTML tags, CSS properties, attributes, and built-in icons supported across web preview and Roblox Studio.
 - [Contributing](CONTRIBUTING.md): issue reporting guidelines and contribution terms.
 - [Security Policy](SECURITY.md): how to report security vulnerabilities privately and security scope notes.
