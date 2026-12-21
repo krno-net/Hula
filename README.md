@@ -4,6 +4,14 @@
 
 Hula is a TSX + CSS to Luau compiler and runtime for Roblox. Built on `roblox-ts` and `@rbxts/react`, it translates standard HTML/JSX markup and real CSS into native Roblox GUI instances, with built-in support for `shadcn-html` component stylesheets and behaviors.
 
+## Live UI preview in Roblox Studio
+
+Open **Plugins → Hula → Preview** to interact with your UI in Edit mode. You can click through menus and see TSX and CSS changes through Rojo without starting a playtest or enabling `loadstring`.
+
+![Hula Preview opens the Project Liminal menu in Roblox Studio. Clicking Play opens the HUD, and Menu brings the title screen back.](docs/studio-preview.gif)
+
+[Set up Studio preview](docs/STUDIO_PREVIEW.md) with Hula v0.2.1 or newer.
+
 ## Highlights
 
 - **Real CSS in Roblox:** selectors including `:has()`, `:not()`, `:is()`, `:where()`, `+`, `~`, state pseudos, CSS nesting, `@layer`, `@media`, custom properties, `calc()`, `oklch()`, transitions, `@starting-style`, and `@keyframes`.
