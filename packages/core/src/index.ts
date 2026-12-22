@@ -1,6 +1,6 @@
 export { cn } from "./cn";
 export { StyleEngine, type Computed } from "./css/cascade";
-export { Hula, HulaProvider, ReloadBoundary, useHulaDocument, type HulaProviderProps } from "./hula";
+export { Hula, HulaProvider, ReloadBoundary, usePreviewState, useHulaDocument, type HulaProviderProps } from "./hula";
 export { mount, HulaErrorBoundary, type MountHandle, type MountOptions } from "./mount";
 export { DocumentRegistry } from "./html/document";
 export { BackdropBlurManager, parseBackdropBlur } from "./html/blur";

@@ -9,7 +9,7 @@ Use the CLI or MCP to review the UI running in Hula Preview. You can measure a b
 
 The Bun initializer and `hula init` add `AGENTS.md` to new projects. The [app guide](../packages/cli/guide-app.md) covers Rojo, hot reload and visual checks. The [module guide](../packages/cli/guide-module.md) covers exports and testing in a host app. Agents that read this file get the instructions when they open the project. For other tools, attach the guide as project context.
 
-For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.4.0` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
+For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.5.0` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
 
 | CLI available | Command |
 |---|---|
@@ -61,6 +61,34 @@ The last three commands require v0.4.0 or newer. Use a real slider's bounds for 
 
 These example coordinates are in pixels. Use the actual dock bounds from your app. Wheel steps range from -10 to 10, excluding zero. Negative steps scroll down. Input uses [VirtualInput](https://create.roblox.com/docs/reference/engine/classes/VirtualInput) targeted at the dock. A successful input request means Studio accepted the input. Verify the effect separately.
 
+## Verify an edit with Studio DevTools
+
+Use the [matching Studio DevTools plugin](DEVTOOLS.md) and enable Agent for a trusted test app. These commands require v0.5.0 or newer.
+
+1. Before editing, run `bun run hula agent snapshot` to save a layout baseline.
+2. Save your changes. Wait for a clean compile and the updated screen. Run `bun run hula agent verify` to save a second layout and see what changed. Inspect the reported nodes for computed styles, render counts and TSX source hints.
+3. Run `bun run hula agent audit-devices` to audit Fit, Mobile, Tablet and Desktop and restore the previous preset. Use `bun run hula agent device mobile` to stay at a specific size. Check the actual screen for intentional overlaps and clipping.
+4. For a sequence of edits, run `bun run hula agent watch` instead of taking each snapshot manually. It takes a baseline and checks the layout after local CSS saves and reload signals. The watcher stops on Ctrl+C, dev shutdown, request failure or after ten minutes. It cannot confirm when Studio finishes syncing. Check the visible change before relying on a comparison.
+
+Watch and verify save layout data. Take screenshots separately if you need to judge appearance. Pause the watcher before using other commands that write evidence or send input.
+
+### Replay an interaction
+
+Use sample data in a disposable app. Replaying a sequence triggers real callbacks. Set the same preset and starting UI state before each run. Avoid recording sensitive keystrokes.
+
+```sh
+bun run hula agent record start
+bun run hula agent key Tab
+bun run hula agent record stop
+bun run hula agent record status
+bun run hula agent replay
+bun run hula agent record clear
+```
+
+Recording saves successful agent hover, click, scroll, drag and key commands in the project's evidence directory. It excludes text commands and manual input. Starting another recording replaces the previous sequence. The limit is 32 commands or ten minutes. Replay validates the sequence first and stops on a failed step.
+
+Use coordinates from the inspected layout. When a preset is larger than the dock, pan until both ends of a drag are visible. Close the element picker and dismiss any error overlay before sending input.
+
 ## Connect an MCP client
 
 Start a stdio server with the app directory as its working directory. Set the executable to `bun` and the arguments to `["run", "hula", "agent", "mcp"]` for a linked app. An agent with shell access can also use the commands directly. No Hula Cloud server is needed.
@@ -69,6 +97,9 @@ Start a stdio server with the app directory as its working directory. Set the ex
 |---|---|
 | `studio_inspect` | Dock dimensions, visible nodes, target keys when available, bounds, fonts, colors and text fit |
 | `studio_audit` | Text fit failures and potential clipping, overlap, small type or low contrast |
+| `studio_verify` | Compare the latest saved layout with the current preview |
+| `studio_device`, `studio_audit_devices` | Select a preset or audit all four |
+| `studio_record`, `studio_replay` | Manage a sequence and replay it on a trusted test screen |
 | `studio_snapshot` | Save a layout without requesting pixels |
 | `studio_screenshot` | Return an inline PNG and save the image and layout |
 | `studio_compare` | Compare the last two saved layouts and report paths to available images |
@@ -109,4 +140,4 @@ From the Hula checkout, run `bun run cloud` and configure the MCP client to laun
 | No reply | Verify the dock is loaded, Agent is enabled and Studio permits localhost HTTP. Retry after Studio permission dialogs close. |
 | Capture unavailable | Check Studio's screenshot permission. Keep the dock smaller than the viewport with four pixels to spare on each axis and at most two million pixels. Use `agent snapshot` for layout-only evidence. |
 | Input rejected | Check Studio support for widget-targeted VirtualInput and the latest dock coordinates. The plugin never falls back to desktop input. |
-| Busy after a crash | Stop the old command and dev server. Remove only the stale `agent-request.txt` and empty `agent-request.txt.lock` directory under `node_modules/.cache/hula` before restarting. |
+| Busy after a crash | Stop the old agent command and [recover the preview session](STUDIO_PREVIEW.md#stop-and-restart). |

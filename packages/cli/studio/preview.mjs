@@ -12,9 +12,16 @@ export function previewOptions(config) {
 	if (config.mode === "module") throw new Error("studioPreview needs an app with a client component.");
 	const options = value === true ? {} : value;
 	if (!options || typeof options !== "object" || Array.isArray(options) ||
-		Object.keys(options).some((k) => !["entry", "presence", "agent", "play"].includes(k))) {
-		throw new Error("studioPreview must be a boolean or an object with entry, presence, agent and play.");
+		Object.keys(options).some((k) => !["entry", "presence", "agent", "play", "enabled", "device", "preserveState", "inspector", "profile"].includes(k))) {
+		throw new Error("studioPreview must be a boolean or a supported preview settings object.");
 	}
+	for (const flag of ["enabled", "inspector", "preserveState", "profile"]) {
+		if (options[flag] !== undefined && typeof options[flag] !== "boolean") throw new Error(`studioPreview.${flag} must be a boolean.`);
+	}
+	if (options.device !== undefined && !["fit", "mobile", "tablet", "desktop"].includes(options.device)) {
+		throw new Error("studioPreview.device must be fit, mobile, tablet or desktop.");
+	}
+	if (options.enabled === false) return;
 	const { entry = "App", presence = true, agent = false } = options;
 	if (options.play !== undefined && typeof options.play !== "boolean") throw new Error("studioPreview.play must be a boolean.");
 	if (typeof agent !== "boolean") throw new Error("studioPreview.agent must be a boolean.");
@@ -26,10 +33,10 @@ export function previewOptions(config) {
 	if (typeof presence !== "boolean" && (typeof presence !== "string" || !/^[\w-]{1,64}$/.test(presence))) {
 		throw new Error("studioPreview.presence must be a boolean or a local Hula Cloud project ID.");
 	}
-	return { entry, styles: styles.slice("shared/".length), presence, agent, play: options.play ?? false };
+	return { ...options, entry, styles: styles.slice("shared/".length), presence, agent, play: options.play ?? false };
 }
 
-export function openPreview(cwd, options) {
+export function openPreview(cwd, options, diagnosticsEnabled = true) {
 	const { entry, styles, presence } = options;
 	if (![".luau", ".lua", "/init.luau", "/init.lua"].some((suffix) => existsSync(join(cwd, "out/client", entry + suffix)))) {
 		throw new Error(`Missing preview module. Export function App() from src/client/${entry}.tsx and keep PlayerGui in main.client.tsx.`);
@@ -70,6 +77,12 @@ export function openPreview(cwd, options) {
 		}
 		const path = join(temp, "preview.project.json");
 		reload = openReload(cwd, temp, options);
+		const diagnostics = join(cwd, "node_modules/.cache/hula/diagnostics.txt");
+		if (diagnosticsEnabled && existsSync(diagnostics)) marker.Diagnostics = { $path: diagnostics };
+		marker.Sources = { $path: reload.sources };
+		for (const [option, attribute] of Object.entries({ device: "Device", inspector: "Inspector", preserveState: "PreserveState", profile: "Profile" })) {
+			if (options[option] !== undefined) marker.$attributes[attribute] = options[option];
+		}
 		let overlay;
 		if (options.play) {
 			overlay = playTree(tree, cwd, reload);

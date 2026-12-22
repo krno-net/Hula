@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceIndex } from "./source-index.mjs";
+import { previewConflict } from "../dev-session.mjs";
 
 const studio = dirname(fileURLToPath(import.meta.url));
 const runtime = 'local TS = require(game:GetService("ReplicatedStorage"):WaitForChild("rbxts_include"):WaitForChild("RuntimeLib"))';
@@ -95,6 +97,9 @@ function mirror(from, to, game) {
 }
 
 export function openReload(cwd, temp, options) {
+	const sources = join(temp, "sources.txt");
+	const updateSources = () => writeFileSync(sources, JSON.stringify(options.inspector === false ? {} : sourceIndex(cwd)));
+	updateSources();
 	const client = join(temp, "Client"), shared = join(temp, "Shared");
 	const game = options.play ? join(temp, "game") : undefined;
 	const syncClient = mirror(join(cwd, "out/client"), client, game);
@@ -104,7 +109,7 @@ export function openReload(cwd, temp, options) {
 	try {
 		writeFileSync(request, "full:" + randomUUID(), { flag: "wx" });
 	} catch (error) {
-		if (error.code === "EEXIST") throw new Error("Preview already active. After a crash remove node_modules/.cache/hula/reload.txt.");
+		if (error.code === "EEXIST") throw previewConflict("Preview");
 		throw error;
 	}
 	let timer, watcher, pending, lastError, closed = false;
@@ -118,11 +123,13 @@ export function openReload(cwd, temp, options) {
 	}
 	// A mirror can finish before the next one fails. Retain the strongest
 	// pending request until the revision file is successfully published.
-	let scope;
+	let scope, first = true;
 	const update = () => {
 		if (syncShared()) scope = "full";
 		if (syncClient() && !scope) scope = "client";
 		if (!scope) return;
+		if (!first) updateSources();
+		first = false;
 		requestReload(cwd, [scope]);
 		scope = undefined;
 	};
@@ -160,10 +167,10 @@ export function openReload(cwd, temp, options) {
 			fallback();
 		}
 		return {
-			stop, game,
+			stop, game, sources,
 			live: {
 				$className: "Folder",
-				$attributes: { Entry: options.entry, Styles: options.styles },
+				$attributes: { Entry: options.entry, Styles: options.styles, PreserveState: options.preserveState },
 				Client: { $path: client }, Shared: { $path: shared }, Revision: { $path: request },
 			},
 		};

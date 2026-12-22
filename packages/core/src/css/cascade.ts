@@ -5,6 +5,8 @@ import { bucketKey, isRelational, matches, parseSelectorList, stateTargets, type
 import { parseColor, parseLength, parseNumber, splitTop, substituteVars } from "./values";
 
 export interface Computed {
+	/** A bounded list of matching author rules, only populated for Studio inspection. */
+	matchedRules?: string;
 	props: Map<string, string>;
 	vars: Map<string, string>;
 	/** Resolved font-size in pixels, the base for em units. */
@@ -304,6 +306,7 @@ function resolveFontSize(value: string | undefined, parentPx: number): number {
 }
 
 export class StyleEngine {
+	inspectRules = false;
 	private readonly buckets = new Map<string, Entry[]>();
 	/** Per bucket, the rules that look at siblings or descendants (:has, + ~). Their result joins the cache key. */
 	private readonly relational = new Map<string, Entry[]>();
@@ -547,6 +550,18 @@ export class StyleEngine {
 		// font-size becomes absolute here so children's em units and inheritance use pixels.
 		const fontSize = resolveFontSize(props.get("font-size"), parent?.fontSize ?? ROOT_FONT_SIZE);
 		props.set("font-size", `${fontSize}px`);
-		return { props, vars, fontSize, id: ++this.nextId };
+		let matchedRules: string | undefined;
+		if (this.inspectRules) {
+			let summary = inline.size() > 0 ? "[inline]" : "";
+			for (let i = entries.size() - 1; i >= 0; i--) {
+				const entry = entries[i];
+				if (entry.origin === 0) break;
+				const selector = entry.rule.selector;
+				if (selector.size() + summary.size() + 3 > 180) break;
+				summary = summary === "" ? selector : selector + " | " + summary;
+			}
+			if (summary !== "") matchedRules = summary;
+		}
+		return { props, vars, fontSize, matchedRules, id: ++this.nextId };
 	}
 }

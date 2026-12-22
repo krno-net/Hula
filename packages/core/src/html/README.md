@@ -6,7 +6,7 @@ Translates HTML elements, interactive semantics, CSS layout, motion, visuals, an
 
 | Path | What it holds |
 |---|---|
-| [document.ts](document.ts) | `DocumentRegistry`: owns `StyleEngine`, `CursorManager`, `ScrollManager`, `IconRegistry`, `PresenceManager`, `BackdropBlurManager`, tooltip timers, and DOM registries |
+| [document.ts](document.ts) | `DocumentRegistry`: owns `StyleEngine`, `CursorManager`, `ScrollManager`, `IconRegistry`, `PresenceManager`, `BackdropBlurManager`, tooltip timers, DOM registries and opt-in per-element inspection |
 | [element.tsx](element.tsx) | `HtmlElement` and per-tag memoized component orchestrator |
 | [layout.ts](layout.ts) | Pure CSS-to-Roblox style readers, typography, sizing invariants, grid/flex layout, border analysis, placement, and paint helpers |
 | [elements/hooks.ts](elements/hooks.ts) | Cohesive React hooks for behavior registrations, light-dismiss/anchor tracking, exit transitions, host subscriptions, and keyframe plans |

@@ -1,6 +1,6 @@
 // Document-scoped stateful registry owned by <HulaProvider>.
 // Consolidates the style engine, cursor manager, icon registry, and interactive DOM registries in one class.
-import { StyleEngine } from "../css/cascade";
+import { StyleEngine, type Computed } from "../css/cascade";
 import { createTooltipTimerState, disposeTooltipTimers, type Handle, type TooltipTimerState } from "./behaviors";
 import { BackdropBlurManager } from "./blur";
 import { CursorManager } from "./cursor";
@@ -9,7 +9,47 @@ import type { Opener } from "./popover";
 import { PresenceManager } from "./presence";
 import { ScrollManager } from "./scroll";
 
+const inspectProperties = [
+	"display", "position", "width", "height", "min-width", "max-width", "flex-direction", "flex-grow",
+	"align-items", "justify-content", "gap", "overflow", "padding-top", "padding-right", "padding-bottom",
+	"padding-left", "margin-top", "margin-right", "margin-bottom", "margin-left", "color", "background-color",
+	"border-radius", "opacity", "z-index",
+];
+
+/** Available only when a Studio preview explicitly enables inspection. Never retain element props. */
+interface PreviewElement {
+	tag: string;
+	id?: string;
+	classes: string;
+	computed: Computed;
+	renders: { current: number };
+}
+
 export class DocumentRegistry {
+	previewSources?: ReadonlyMap<string, string>;
+	readonly previewElements = new Map<GuiObject, PreviewElement>();
+	previewState?: Map<string, string | boolean | number>;
+
+	inspectElement(gui: GuiObject): Map<string, string> | undefined {
+		const entry = this.previewElements.get(gui);
+		if (entry === undefined || this.previewSources === undefined) return undefined;
+		const { tag, id, classes, computed, renders } = entry;
+		const result = new Map<string, string>();
+		result.set("tag", tag);
+		if (id !== undefined && id.size() <= 180) result.set("id", id);
+		if (classes.size() > 0 && classes.size() <= 180) result.set("class", classes);
+		const source = id !== undefined ? this.previewSources.get(tag + "#" + id) : this.previewSources.get(tag + "." + classes);
+		if (source !== undefined) result.set("source", source);
+		if (computed.matchedRules !== undefined) result.set("matched", computed.matchedRules);
+		result.set("renders", tostring(renders.current));
+		result.set("font-size", tostring(computed.fontSize) + "px");
+		for (const key of inspectProperties) {
+			const value = computed.props.get(key);
+			if (value !== undefined && value.size() <= 180 && value.lower().find("url(", 1, true)[0] === undefined) result.set(key, value);
+		}
+		return result;
+	}
+
 	engine: StyleEngine;
 	viewport: Vector2;
 	scale: number;
@@ -89,6 +129,7 @@ export class DocumentRegistry {
 		this.scroll.dispose();
 		this.presence.dispose();
 		this.blur.dispose();
+		this.previewElements.clear();
 		this.controls.clear();
 		this.reloadParts.clear();
 		this.radios.clear();

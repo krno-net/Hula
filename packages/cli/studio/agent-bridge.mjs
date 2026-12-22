@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { lstatSync, mkdirSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { previewConflict } from "../dev-session.mjs";
 
 const maxResponse = 14 * 1024 * 1024;
 const requestFile = (cwd) => join(cwd, "node_modules", ".cache", "hula", "agent-request.txt");
@@ -15,7 +16,7 @@ export function openAgent(cwd) {
 		writeFileSync(path, "{}", { flag: "wx", mode: 0o600 });
 	} catch (error) {
 		if (error.code !== "EEXIST") throw error;
-		throw new Error("Agent preview already active. After a crash remove node_modules/.cache/hula/agent-request.txt.");
+		throw previewConflict("Agent preview");
 	}
 	let closed = false;
 	return { path, stop() {

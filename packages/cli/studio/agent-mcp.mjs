@@ -1,5 +1,6 @@
 // Project-scoped MCP server over stdio. No paths, URLs or project IDs from the caller.
 import { once } from "node:events";
+import { devices, recordModes } from "./agent-flows.mjs";
 import { agentKeys, maxTextBytes, runAgent, validText } from "./agent.mjs";
 
 const descriptions = {
@@ -8,6 +9,11 @@ const descriptions = {
 	snapshot: "Save a live Studio layout for comparison. No pixels.",
 	screenshot: "Save layout and return a PNG of a temporary Studio viewport mirror of the preview.",
 	compare: "Compare the last two saved layouts. Anonymous nodes use tree order.",
+	verify: "Save a fresh Studio snapshot and compare it with the most recent saved layout.",
+	record: "Start a new local recording (replaces the last one), stop, check status or clear. Records agent pointer and key commands only, up to 32 actions or 10 minutes. Never records text commands.",
+	replay: "Repeat a stopped local recording in order. Can trigger app actions. Returns the last layout.",
+	device: "Switch the Studio preview to a device preset and inspect the resulting layout.",
+	audit_devices: "Audit fit, mobile, tablet and desktop layouts and restore the original preset.",
 	hover: "Move test pointer to x,y inside the preview dock, then inspect.",
 	click: "Send a left click to x,y inside the preview dock, then inspect. Can trigger app actions.",
 	scroll: "Scroll at x,y inside the preview dock, then inspect. Negative wheel scrolls down.",
@@ -21,6 +27,8 @@ const tools = Object.entries(descriptions).map(([action, description]) => {
 	if (action === "scroll") properties.wheel = { type: "integer", minimum: -10, maximum: 10, not: { const: 0 } };
 	if (action === "drag") Object.assign(properties, { toX: pixel, toY: pixel });
 	if (action === "key") properties.key = { type: "string", enum: agentKeys };
+	if (action === "device") properties.name = { type: "string", enum: devices };
+	if (action === "record") properties.mode = { type: "string", enum: recordModes };
 	if (action === "text") properties.text = { type: "string", minLength: 1, maxLength: maxTextBytes };
 	return { name: "studio_" + action, description,
 		inputSchema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } };
@@ -43,7 +51,7 @@ export async function respond(req, cwd, version, run = runAgent) {
 		return { ...base, error: { code: -32602, message: "Invalid tool or arguments" } };
 	}
 	try {
-		const action = tool.name.slice("studio_".length);
+		const action = tool.name.slice("studio_".length).replaceAll("_", "-");
 		const values = tool.inputSchema.required.map((key) => String(args[key]));
 		const { pngBase64, ...report } = await run(cwd, [action, ...values], undefined, true);
 		const content = [{ type: "text", text: JSON.stringify(report) }];

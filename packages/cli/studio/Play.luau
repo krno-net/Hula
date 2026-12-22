@@ -21,6 +21,7 @@ function Play.start(owner, live)
 		view.root = session.renderer.createRoot(host)
 		view.root:render(create(session.core.HulaProvider, {
 			styles = styles, className = "dark",
+			previewState = if live:GetAttribute("PreserveState") then session.state else nil,
 			onDocument = function(doc) if not view.closed then view.document = doc end end,
 		}, create(app)))
 	end, function(message)

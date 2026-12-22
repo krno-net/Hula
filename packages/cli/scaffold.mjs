@@ -237,6 +237,10 @@ export function createProject(targetDir, { isModule, registryDir, hulaVersion = 
 		version: "0.1.0",
 		scripts: {
 			dev: "hula dev",
+			stop: "hula stop",
+			restart: "hula restart",
+			status: "hula status",
+			doctor: "hula doctor",
 			build: "hula build",
 			export: "hula export",
 			add: "hula add",

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exchange } from "./agent-bridge.mjs";
+import { devices, recordModes, runFlow } from "./agent-flows.mjs";
 import { encodeImage } from "./agent-image.mjs";
 import { audit, compare, validateLayout } from "./agent-report.mjs";
 
@@ -11,11 +12,14 @@ export const agentKeys = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Tab", "Return", "Esc
 // Even if every byte needs JSON escaping, the ticketed command must fit in 256 bytes.
 export const maxTextBytes = 80;
 
+const maxSnapshotBytes = 14 * 1024 * 1024;
 const errors = {
+	ERR_DEVICE: "Preview device unavailable. Check the Studio plugin and active preset.",
 	ERR_CHANGED: "Preview changed or is still loading. Wait for the dock to settle and retry.",
 	ERR_BOUNDS: "Keep both coordinates inside the dock. Scroll steps must be nonzero and between -10 and 10.",
 	ERR_INPUT: "Studio could not send test input to the preview window.",
 	ERR_FOCUS: "Focus an editable text box in the preview first.",
+	ERR_OVERLAY: "Close the inspector picker or dismiss the error overlay before sending input.",
 	ERR_CAPTURE_PERMISSION: "Allow screenshot capture in Studio, then retry.",
 	ERR_CAPTURE_SIZE: "Shrink the dock below the viewport dimensions and two million pixels.",
 	ERR_CAPTURE_GUARD: "Studio did not capture the full preview boundary. No screenshot was saved.",
@@ -25,7 +29,9 @@ const errors = {
 
 export function parseAction(args) {
 	const [action, value] = args;
-	if (args.length === 1 && ["inspect", "snapshot", "audit", "compare", "screenshot"].includes(action)) return { action };
+	if (args.length === 1 && ["inspect", "snapshot", "audit", "compare", "screenshot", "verify", "audit-devices", "replay"].includes(action)) return { action };
+	if (args.length === 2 && action === "record" && recordModes.includes(value)) return { action, mode: value };
+	if (args.length === 2 && action === "device" && devices.includes(value)) return { action, name: value };
 	if (args.length === 2 && action === "key" && agentKeys.includes(value)) return { action, key: value };
 	if (args.length === 2 && action === "text" && validText(value)) return { action, text: value };
 	const [, x, y, toX, toY] = args;
@@ -41,7 +47,7 @@ export function parseAction(args) {
 			return { ...point, toX: Number(toX), toY: Number(toY) };
 		}
 	}
-	throw new Error("Usage: hula agent setup [--print] | inspect | audit | snapshot | screenshot | compare | hover x y | click x y | scroll x y steps | drag x y toX toY | key KeyCodeName | text \"value\" | mcp");
+	throw new Error("Usage: hula agent setup [--print] | inspect | audit | snapshot | screenshot | compare | verify | record start|stop|status|clear | replay | device fit|mobile|tablet|desktop | audit-devices | hover x y | click x y | scroll x y steps | drag x y toX toY | key KeyCodeName | text \"value\" | mcp");
 }
 
 export function validText(value) {
@@ -50,21 +56,40 @@ export function validText(value) {
 }
 
 export async function runAgent(cwd, args, request = exchange, inline = false) {
-	const cmd = parseAction(args);
-	const dir = join(cwd, "node_modules", ".cache", "hula", "evidence");
-	if (cmd.action === "compare") return compareSaved(dir);
-	const operation = ["audit", "snapshot"].includes(cmd.action) ? { action: "inspect" } : cmd;
-	const reply = await request(cwd, operation);
-	if (reply?.error) throw new Error(Object.hasOwn(errors, reply.error) ? errors[reply.error] : "Studio rejected the request.");
-	const layout = validateLayout(reply);
-	const { width, height, truncated, nodes } = layout;
-	const report = { source: "studio-dock", width, height, truncated, count: nodes.length, ...audit(layout) };
-	if (cmd.action === "audit") return report;
-	if (cmd.action === "snapshot" || cmd.action === "screenshot") {
-		const image = cmd.action === "screenshot" ? encodeImage(width, height, reply.rgba) : undefined;
-		return { ...report, ...save(dir, layout, image), ...(inline && image && { pngBase64: image.toString("base64") }) };
+	let dir = cwd;
+	for (const part of ["node_modules", ".cache", "hula", "evidence"]) {
+		dir = join(dir, part);
+		const info = lstatSync(dir, { throwIfNoEntry: false });
+		if (info && !info.isDirectory()) throw new Error("Expected a local agent cache directory.");
 	}
-	return { ...report, nodes };
+	return runFlow(dir, args, parseAction, async (cmd) => {
+		if (cmd.action === "compare") return compareSaved(dir);
+		const before = cmd.action === "verify" ? readSaved(dir, "current") : undefined;
+		const operation = ["audit", "snapshot", "verify"].includes(cmd.action) ? { action: "inspect" } : cmd;
+		const reply = await request(cwd, operation);
+		if (reply?.error) throw new Error(Object.hasOwn(errors, reply.error) ? errors[reply.error] : "Studio rejected the request.");
+		if (cmd.action === "audit-devices") {
+			if (!reply || Object.keys(reply).length !== devices.length || !devices.every((name) => Object.hasOwn(reply, name))) {
+				throw new Error("Incomplete Studio device audit.");
+			}
+			return { devices: devices.map((name) => ({ name, ...summarize(validateLayout(reply[name])) })) };
+		}
+		const layout = validateLayout(reply);
+		const report = summarize(layout);
+		if (cmd.action === "audit") return report;
+		if (before || cmd.action === "snapshot" || cmd.action === "screenshot") {
+			const image = cmd.action === "screenshot" ? encodeImage(layout.width, layout.height, reply.rgba) : undefined;
+			const saved = save(dir, layout, image);
+			if (before) return { ...report, ...saved, comparison: { before: before.at, after: saved.at, ...compare(before.layout, layout) } };
+			return { ...report, ...saved, ...(inline && image && { pngBase64: image.toString("base64") }) };
+		}
+		return { ...report, ...(cmd.action === "device" && { device: cmd.name }), nodes: layout.nodes };
+	});
+}
+
+function summarize(layout) {
+	const { width, height, truncated, nodes } = layout;
+	return { source: "studio-dock", width, height, truncated, count: nodes.length, ...audit(layout) };
 }
 
 function save(dir, layout, image) {
@@ -73,7 +98,9 @@ function save(dir, layout, image) {
 	const metadata = { at: new Date().toISOString(), image: !!image, layout };
 	const next = file(randomUUID());
 	try {
-		writeFileSync(next, JSON.stringify(metadata), { flag: "wx", mode: 0o600 });
+		const data = JSON.stringify(metadata);
+		if (Buffer.byteLength(data) > maxSnapshotBytes) throw new Error(errors.ERR_TOO_LARGE);
+		writeFileSync(next, data, { flag: "wx", mode: 0o600 });
 		if (image) writeFileSync(next + ".png", image, { flag: "wx", mode: 0o600 });
 		for (const ext of [".json", ".png"]) {
 			const current = file("current" + ext);
@@ -91,16 +118,18 @@ function save(dir, layout, image) {
 		...(image && { imageSource: "studio-viewport-mirror", png: file("current.png") }) };
 }
 
+function readSaved(dir, name) {
+	const path = join(dir, name + ".json");
+	const info = lstatSync(path, { throwIfNoEntry: false });
+	if (!info?.isFile() || info.size > maxSnapshotBytes) throw new Error(name === "previous"
+		? "Take two agent snapshots or screenshots first." : "Take an agent snapshot or screenshot first.");
+	const saved = JSON.parse(readFileSync(path, "utf8"));
+	if (typeof saved.at !== "string" || saved.at.length > 32) throw new Error("Invalid saved timestamp.");
+	return { layout: validateLayout(saved.layout), at: saved.at, png: saved.image ? join(dir, name + ".png") : undefined };
+}
+
 function compareSaved(dir) {
-	function read(name) {
-		const path = join(dir, name + ".json");
-		const info = lstatSync(path, { throwIfNoEntry: false });
-		if (!info?.isFile() || info.size > 4 * 1024 * 1024) throw new Error("Take two agent snapshots or screenshots first.");
-		const saved = JSON.parse(readFileSync(path, "utf8"));
-		if (typeof saved.at !== "string" || saved.at.length > 32) throw new Error("Invalid saved timestamp.");
-		return { layout: validateLayout(saved.layout), at: saved.at, png: saved.image ? join(dir, name + ".png") : undefined };
-	}
-	const before = read("previous"), after = read("current");
+	const before = readSaved(dir, "previous"), after = readSaved(dir, "current");
 	return { source: "saved-studio-layouts", before: before.at, after: after.at,
 		images: [before.png, after.png], ...compare(before.layout, after.layout) };
 }

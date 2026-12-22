@@ -7,7 +7,7 @@ Core runtime and CSS-to-Roblox translation engine compiled via `roblox-ts` (`rbx
 | Path | What it holds |
 |---|---|
 | [index.ts](index.ts) | Public barrel exports for `@hula/core` |
-| [hula.tsx](hula.tsx) | JSX factory (`Hula.createElement`), `<HulaProvider>`, `useHulaDocument`, `ReloadBoundary` for named UI resets, viewport scaling, and Ctrl zoom |
+| [hula.tsx](hula.tsx) | JSX factory (`Hula.createElement`), `<HulaProvider>`, `useHulaDocument`, `usePreviewState` for opt-in session values, `ReloadBoundary` for named UI resets, viewport scaling, and Ctrl zoom |
 | [mount.tsx](mount.tsx) | Standalone `mount()` host with deterministic `unmount()` and live CSS/presence updates |
 | [htmlView.tsx](htmlView.tsx) | `<HtmlView>` runtime HTML + CSS renderer built on `<HulaProvider>` |
 | [input.ts](input.ts) | Input gateway for gameplay and the Studio preview dock. Routes key state, pointer position, focus and input events through the active source |

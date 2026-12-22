@@ -10,7 +10,7 @@ local function label(s)
 	return count and s:sub(1, count - 1) or s
 end
 
-function Inspect.read(host, presence)
+function Inspect.read(host, presence, doc)
 	local lookup = {}
 	if presence and presence.getTarget then
 		local keys = presence:listTargets(600)
@@ -41,6 +41,7 @@ function Inspect.read(host, presence)
 					z = item.ZIndex, background = hex(item.BackgroundColor3),
 					opacity = 1 - item.BackgroundTransparency, clip = item.ClipsDescendants,
 				}
+				if doc and doc.inspectElement then node.details = doc:inspectElement(item) end
 				if item:IsA("TextLabel") or item:IsA("TextButton") then
 					node.text = label(item.ContentText)
 					node.fits = item.TextFits

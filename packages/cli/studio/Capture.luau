@@ -57,6 +57,7 @@ function Capture.read(host, live)
 		surface.BackgroundColor3 = settings().Studio.Theme:GetColor(Enum.StudioStyleGuideColor.MainBackground)
 		surface.Parent = border
 		local copy = host:Clone()
+		copy.Position = UDim2.new()
 		copy.Parent = surface
 		for _, item in copy:GetDescendants() do
 			if item:IsA("LuaSourceContainer") then item:Destroy()

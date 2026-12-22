@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createProject } from "./scaffold.mjs";
 import { startDev } from "./dev.mjs";
@@ -211,6 +213,229 @@ test("dev waits for the first build, skips it on restart and stops on a compiler
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+function devApp(t) {
+	const dir = mkdtempSync(join(tmpdir(), "hula-stop-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	createProject(dir, { registryDir });
+	const cache = join(dir, "node_modules/.cache/hula");
+	const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+	assert.equal(pkg.scripts.stop, "hula stop");
+	const bin = join(dir, "node_modules/.bin");
+	mkdirSync(bin, { recursive: true });
+	symlinkSync(hulaBin, join(bin, "hula"));
+	const opts = { cwd: dir, env: { ...process.env, HULA_NO_UPDATE_CHECK: "1" } };
+	const run = (...args) => spawnSync("bun", ["run", ...args], { ...opts, encoding: "utf8", timeout: 8000 });
+	const stop = (...args) => run("stop", ...args);
+	return { dir, cache, opts, stop, bin, run, scripts: pkg.scripts };
+}
+
+test("generated apps expose the dev management scripts", (t) => {
+	const { scripts } = devApp(t);
+	for (const command of ["restart", "status", "doctor"]) assert.equal(scripts[command], "hula " + command);
+});
+
+test("status and doctor inspect an inactive app without creating a session", (t) => {
+	const { dir, cache, bin, run } = devApp(t);
+	installDevTools(bin);
+	writeFileSync(join(dir, "hula.json"), JSON.stringify({ dev: { autoPort: true } }));
+	for (const command of ["status", "doctor"]) {
+		const result = run(command);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /\bstopped\b/i);
+		if (command === "doctor") {
+			for (const tool of ["rojo", "rbxtsc"]) assert.ok(result.stdout.includes(tool + "-fixture"), result.stdout);
+		}
+		assert.ok(!existsSync(cache));
+	}
+});
+
+test("doctor rejects malformed settings while status remains available", (t) => {
+	const { dir, cache, bin, run } = devApp(t);
+	installDevTools(bin);
+	for (const [file, contents, reason] of [
+		["hula.json", '{"studioPreview":', /json/i],
+		["hula.json", '{"studioPreview":{"agent":"yes"}}', /studioPreview/i],
+		["hula.json", '{"dev":{"autoPort":"true"}}', /autoPort/i],
+		["default.project.json", '{"servePort":65536}', /servePort/i],
+	]) {
+		const path = join(dir, file);
+		const original = readFileSync(path, "utf8");
+		writeFileSync(path, contents);
+		const result = run("doctor");
+		assert.equal(result.status, 1, contents);
+		assert.match(result.stderr, reason);
+		const status = run("status");
+		assert.equal(status.status, 0, status.stderr);
+		assert.match(status.stdout, /\bstopped\b/i);
+		assert.equal(readFileSync(path, "utf8"), contents);
+		assert.ok(!existsSync(cache));
+		writeFileSync(path, original);
+	}
+});
+
+for (const file of ["hula.json", "default.project.json"]) {
+	test(`doctor rejects an array in place of the ${file} object`, (t) => {
+		const { dir, cache, bin, run } = devApp(t);
+		installDevTools(bin);
+		writeFileSync(join(dir, file), "[]");
+		const result = run("doctor");
+		assert.equal(result.status, 1, result.stdout);
+		assert.ok(result.stderr.includes(file), result.stderr);
+		assert.equal(readFileSync(join(dir, file), "utf8"), "[]");
+		assert.ok(!existsSync(cache));
+	});
+}
+
+test("status and doctor preserve unowned preview signals until explicit cleanup", (t) => {
+	const { cache, bin, run, stop } = devApp(t);
+	installDevTools(bin);
+	mkdirSync(cache, { recursive: true });
+	const signal = join(cache, "diagnostics.txt");
+	const message = "src/client/Écran.tsx:2 - error TS2304: Cannot find name 'App'.";
+	writeFileSync(signal, message);
+	for (const command of ["status", "doctor"]) {
+		const result = run(command);
+		assert.equal(result.status, command === "status" ? 0 : 1, result.stderr);
+		assert.match(result.stdout, /--stale/);
+		assert.equal(readFileSync(signal, "utf8"), message);
+		assert.ok(!existsSync(join(cache, "dev.lock")));
+	}
+	assert.equal(stop("--stale").status, 0);
+	assert.ok(!existsSync(signal));
+});
+
+test("bun run stop clears only confirmed legacy files, preserves evidence and refuses unsafe paths", (t) => {
+	const { dir, cache, stop } = devApp(t);
+	mkdirSync(join(cache, "agents.txt.lock"), { recursive: true });
+	for (const file of ["agents.txt", "agent-request.txt", "reload.txt", "keep"]) writeFileSync(join(cache, file), "keep");
+	assert.equal(stop("--typo").status, 1);
+	assert.match(stop().stderr, /--stale/);
+	assert.ok(existsSync(join(cache, "agents.txt")));
+	symlinkSync(join(dir, "package.json"), join(cache, "agent-request.txt.lock"));
+	assert.equal(stop("--stale").status, 1);
+	assert.ok(existsSync(join(cache, "agents.txt")));
+	rmSync(join(cache, "agent-request.txt.lock"));
+	assert.equal(stop("--stale").status, 0);
+	for (const name of ["agents.txt", "agent-request.txt", "reload.txt", "agents.txt.lock", "dev.lock"]) {
+		assert.ok(!existsSync(join(cache, name)), name);
+	}
+	assert.equal(readFileSync(join(cache, "keep"), "utf8"), "keep");
+	assert.match(stop().stdout, /already stopped/);
+});
+
+test("bun run stop recovers a dead owner and dev can restart without manual cleanup", (t) => {
+	const { opts, cache, stop, run } = devApp(t);
+	const source = new URL("./dev-session.mjs", import.meta.url).href;
+	const launch = (release) => spawnSync(process.execPath, ["--input-type=module", "-e", `
+		import { ownDev } from ${JSON.stringify(source)};
+		const close = ownDev(process.cwd(), () => {});
+		if (${release}) close();
+	`], { ...opts, timeout: 2000, encoding: "utf8" });
+	for (const automatic of [false, true]) {
+		const crash = launch(false);
+		assert.equal(crash.status, 0, crash.stderr);
+		writeFileSync(join(cache, "agents.txt"), "[]");
+		const status = run("status");
+		assert.equal(status.status, 0, status.stderr);
+		assert.match(status.stdout, /\bstale\b/i);
+		assert.ok(existsSync(join(cache, "dev.lock")));
+		assert.ok(existsSync(join(cache, "agents.txt")));
+		const result = automatic ? launch(true) : stop();
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(existsSync(join(cache, "agents.txt")), false);
+		assert.equal(existsSync(join(cache, "dev.lock")), false);
+	}
+});
+
+function installDevTools(bin) {
+	for (const tool of ["rbxtsc", "rojo"]) {
+		writeFileSync(join(bin, tool), `#!/usr/bin/env node
+const { writeFileSync } = require("node:fs");
+if (process.argv[2] === "--version") console.log("${tool}-fixture");
+if (["serve", "-w"].includes(process.argv[2])) {
+	const name = process.env.HULA_TEST_COMMAND + ".${tool}";
+	process.on("SIGTERM", () => { writeFileSync(name + ".closed", "yes"); process.exit(0); });
+	setTimeout(() => process.exit(1), 20000);
+	writeFileSync(name + ".ready", "yes");
+}
+`, { mode: 0o755 });
+	}
+}
+
+function previewApp(t) {
+	const app = devApp(t);
+	installDevTools(app.bin);
+	writeFileSync(join(app.dir, "hula.json"), JSON.stringify({ studioPreview: { agent: true } }));
+	mkdirSync(join(app.dir, "out/client"), { recursive: true });
+	writeFileSync(join(app.dir, "out/client/App.luau"), "return {}");
+	writeFileSync(join(app.dir, "watch-ui.mjs"), "setInterval(() => {}, 1000);");
+	return app;
+}
+
+async function launchPreview(t, { dir, bin, opts }, command) {
+	const child = spawn(process.execPath, ["--import", "./watch-ui.mjs", hulaBin, command], {
+		...opts, env: { ...opts.env, PATH: bin + ":" + opts.env.PATH, HULA_TEST_COMMAND: command }, timeout: 15000,
+	});
+	const exited = once(child, "exit");
+	t.after(async () => {
+		if (child.exitCode === null && child.signalCode === null) child.kill();
+		await exited;
+	});
+	let errors = "";
+	child.stderr.on("data", data => errors += data);
+	const ready = tool => existsSync(join(dir, command + "." + tool + ".ready"));
+	for (let i = 0; i < 150 && child.exitCode === null && !["rbxtsc", "rojo"].every(ready); i++) await delay(40);
+	for (const tool of ["rbxtsc", "rojo"]) assert.ok(ready(tool), errors || tool);
+	return { pid: child.pid, exited };
+}
+
+function assertPreviewClosed({ dir, cache }, command) {
+	for (const tool of ["rbxtsc", "rojo"]) assert.ok(existsSync(join(dir, command + "." + tool + ".closed")), tool);
+	for (const name of ["agents.txt", "agent-request.txt", "reload.txt", "diagnostics.txt", "dev.lock"]) {
+		assert.ok(!existsSync(join(cache, name)), name);
+	}
+}
+
+test("bun run stop waits for both dev children, releases preview and isolates concurrent projects", {skip: process.platform === "win32"}, async (t) => {
+	const apps = [previewApp(t), previewApp(t)];
+	for (const app of apps) {
+		const { opts } = app;
+		await launchPreview(t, app, "dev");
+		const duplicate = spawnSync(process.execPath, [hulaBin, "dev"], { ...opts, timeout: 2000, encoding: "utf8" });
+		assert.match(duplicate.stderr, /already active/);
+		assert.equal(app.stop("--stale").status, 1);
+	}
+	for (const app of apps) {
+		assert.ok(existsSync(join(app.cache, "agents.txt")));
+		const result = app.stop();
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /Stopped Hula dev/);
+		assertPreviewClosed(app, "dev");
+	}
+});
+
+test("restart replaces the running preview and stop releases the replacement", { skip: process.platform === "win32" }, async (t) => {
+	const app = previewApp(t);
+	const sessions = [];
+	for (const command of ["dev", "restart"]) {
+		const child = await launchPreview(t, app, command);
+		sessions.push(child);
+		const status = app.run("status");
+		assert.equal(status.status, 0, status.stderr);
+		assert.match(status.stdout, /\brunning\b/i);
+		assert.match(status.stdout, new RegExp("\\b" + child.pid + "\\b"));
+		assert.ok(existsSync(join(app.cache, "reload.txt")));
+		for (const tool of ["rbxtsc", "rojo"]) {
+			assert.equal(existsSync(join(app.dir, "dev." + tool + ".closed")), command === "restart", tool);
+		}
+	}
+	const result = app.stop();
+	assert.equal(result.status, 0, result.stderr);
+	for (const session of sessions) assert.deepEqual(await session.exited, [0, null]);
+	assertPreviewClosed(app, "restart");
+	assert.match(app.run("status").stdout, /\bstopped\b/i);
 });
 
 test("Bun initializer validates input and preserves existing projects", () => {

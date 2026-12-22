@@ -4,7 +4,17 @@ All notable changes to Hula are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-22
+
+### Studio DevTools
+
+[Upgrade the CLI and core](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app), then replace the local Studio plugin and restart Studio.
+
+- [Studio DevTools](docs/DEVTOOLS.md) adds an inspector with source hints and render counts, temporary CSS overrides, device presets, fixture previews, compiler errors and opt-in state retention.
+- Added restart, status, doctor, optional port selection and a local Studio plugin check and update.
+- Agents can verify a saved layout, audit multiple device sizes and record and replay bounded test actions.
+- Fixed stuck mouse drags in Studio Preview when the release arrives on a different input object or the pointer leaves the dock.
+- Added `bun run stop` to new projects and the starter. The CLI can stop a project's dev server from another terminal and recover [stale preview files](docs/STUDIO_PREVIEW.md#stop-and-restart).
 
 ## [0.4.0] - 2026-12-22
 

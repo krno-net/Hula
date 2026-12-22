@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { previewConflict } from "../dev-session.mjs";
 
 const states = ["looking", "editing", "loading", "done", "idle"];
 const maxBytes = 32768;
@@ -15,7 +16,7 @@ export function openPresence(cwd, temp, source) {
 			writeFileSync(path, "[]", { flag: "wx" });
 		} catch (error) {
 			if (error.code !== "EEXIST") throw error;
-			throw new Error("Local cursors already active. Stop the other hula dev or, after a crash, remove node_modules/.cache/hula/agents.txt.");
+			throw previewConflict("Local cursors");
 		}
 		let closed = false;
 		return { path, stop() {

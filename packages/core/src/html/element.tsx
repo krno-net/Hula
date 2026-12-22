@@ -673,6 +673,13 @@ function renderElement(given: Props) {
 			? { ...parent.el, pseudo }
 			: makeEl(tag, props, parent.el, slot, disabled ? { ...ui, hover: false, active: false } : ui, live, classesNow);
 	const c = doc.engine.compute(el, parent.computed, pseudo !== undefined ? undefined : props.style);
+	const renderCount = useRef(0);
+	if (doc.previewSources !== undefined) renderCount.current++;
+	useEffect(() => {
+		if (doc.previewSources === undefined || host === undefined) return;
+		doc.previewElements.set(host, { tag, id: props.id, classes: rawClass, computed: c, renders: renderCount });
+		return () => { doc.previewElements.delete(host); };
+	}, [host, doc, tag, props.id, rawClass, c]);
 	const display = prop(c, "display") ?? "inline";
 	const tracksHover = pseudo === undefined && doc.engine.tracksState(el, "hover");
 	const tracksActive = pseudo === undefined && doc.engine.tracksState(el, "active");

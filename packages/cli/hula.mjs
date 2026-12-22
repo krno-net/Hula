@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// hula init [dir] [--module] [--local] [--tag vX.Y.Z] | hula add <theme|component...> | hula update [--check] [--to vX.Y.Z] | hula dev | hula reload [full|client|part <name>] | hula build | hula export | hula --version
+// hula init [dir] [--module] [--local] [--tag vX.Y.Z] | hula add <theme|component...> | hula update [--check] [--to vX.Y.Z] | hula dev | hula stop [--stale] | hula restart | hula status | hula doctor | hula reload [full|client|part <name>] | hula build | hula export | hula --version
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exportBundle, exportRuntimeBundle, exportUserAppBundle } from "./bundle.mjs";
-import { startDev } from "./dev.mjs";
+import { doctor, printStatus, startDev } from "./dev.mjs";
+import { ownDev, stopDev } from "./dev-session.mjs";
+import { checkPlugin } from "./studio/plugin-file.mjs";
 import { updateCursor } from "./studio/presence.mjs";
 import { runAgent } from "./studio/agent.mjs";
 import { requestReload } from "./studio/reload.mjs";
@@ -81,25 +83,43 @@ function add(names, overwrite) {
 }
 
 const children = new Set();
+let shutdownCode;
 
-function run(cmd, cmdArgs, cwd = process.cwd()) {
+function run(cmd, cmdArgs, cwd = process.cwd(), { diagnostics, env, watch } = {}) {
 	return new Promise((resolve, reject) => {
-		const child = spawn(cmd, cmdArgs, { cwd, stdio: "inherit" });
+		const child = spawn(cmd, cmdArgs, { cwd, env, stdio: diagnostics ? ["inherit", "pipe", "pipe"] : "inherit" });
+		if (diagnostics) {
+			diagnostics.attach(child.stdout, process.stdout);
+			diagnostics.attach(child.stderr, process.stderr);
+		}
 		children.add(child);
 		child.on("error", (e) => reject(e.code === "ENOENT" ? new Error(`${cmd} is not installed or not on PATH`) : e));
-		child.on("exit", (code) => {
+		child.on("close", (code) => {
 			children.delete(child);
-			code === 0 ? resolve() : reject(new Error(`${cmd} exited with code ${code}`));
+			if (shutdownCode !== undefined) {
+				if (!children.size) process.exit(shutdownCode);
+				return;
+			}
+			if (watch && code === 0) reject(new Error(`${cmd} stopped unexpectedly.`));
+			else if (code === 0) resolve();
+			else reject(new Error(`${cmd} exited with code ${code}`));
 		});
 	});
 }
 
 // When one dev process dies (or we are stopped), stop the rest so nothing is left running alone.
-function stopChildren() {
+function shutdown(code) {
+	if (shutdownCode !== undefined) return;
+	shutdownCode = code;
+	if (!children.size) process.exit(code);
 	for (const child of children) child.kill();
+	setTimeout(() => {
+		for (const child of children) child.kill("SIGKILL");
+	}, 2000).unref();
 }
-process.on("SIGINT", () => (stopChildren(), process.exit(130)));
-process.on("SIGTERM", () => (stopChildren(), process.exit(143)));
+process.on("SIGINT", () => shutdown(130));
+process.on("SIGTERM", () => shutdown(143));
+process.on("SIGHUP", () => shutdown(129));
 
 function readFlag(list, flag) {
 	const idx = list.indexOf(flag);
@@ -120,7 +140,7 @@ function positionalArgs(list, valueFlags) {
 }
 
 const updateNoticePromise =
-	command && !["update", "version", "--version", "-v", "cursor", "agent", "studio-plugin", "reload"].includes(command)
+	command && !["update", "version", "--version", "-v", "cursor", "agent", "studio-plugin", "reload", "stop", "restart", "status", "doctor"].includes(command)
 		? checkForUpdateNotice({ currentVersion: cliVersion })
 		: Promise.resolve(null);
 
@@ -203,14 +223,56 @@ try {
 			);
 			await printUpdateNotice();
 			break;
-		case "dev":
+		case "status":
+		case "doctor":
+		case "stop":
+		case "restart":
+		case "dev": {
+			if (command !== "dev" && !existsSync("hula.json") && !existsSync("default.project.json")) {
+				fail(`Run hula ${command} from the project root.`);
+			}
+			if (command === "stop") {
+				if (args.length > 1 || (args.length && args[0] !== "--stale")) fail("usage: hula stop [--stale]");
+				console.log(await stopDev(process.cwd(), args[0] === "--stale"));
+				break;
+			}
+			if (command !== "dev" && args.length) fail(`usage: hula ${command}`);
+			if (command === "status") {
+				printStatus(process.cwd());
+				break;
+			}
+			const config = existsSync("hula.json") ? readConfig() : {};
+			if (command === "doctor") {
+				await doctor(process.cwd(), config);
+				break;
+			}
+			if (command === "restart") {
+				if (process.env.HULA_RESTART_PROJECT === process.cwd()) fail("The dev script must not call hula restart.");
+				const pkg = existsSync("package.json") && JSON.parse(readFileSync("package.json", "utf8"));
+				const script = pkg?.scripts?.dev?.trim();
+				console.log(await stopDev(process.cwd(), false));
+				if (script && script !== "hula dev") {
+					await run("bun", ["run", "dev"], process.cwd(), {
+						env: { ...process.env, HULA_RESTART_PROJECT: process.cwd() },
+					});
+					break;
+				}
+			}
+			const release = ownDev(process.cwd(), () => shutdown(0), config?.dev?.recoverStaleSessions !== false);
+			process.once("exit", release);
 			await printUpdateNotice();
 			if (existsSync("hula.json") && !existsSync("AGENTS.md")) {
 				console.log("For project instructions, run hula agent setup or preview them with hula agent setup --print.");
 			}
-			await startDev(run, process.cwd(), existsSync("hula.json") ? readConfig() : {});
+			await startDev(run, process.cwd(), config, release.setPort);
+			shutdown(0);
 			break;
+		}
 		case "studio-plugin": {
+			if (args.length === 2 && ["--check", "--update"].includes(args[0])) {
+				console.log(await checkPlugin(args[1], args[0] === "--update"));
+				break;
+			}
 			const dest = "HulaPreview.rbxm";
 			if (args.length || existsSync(dest)) fail("Run hula studio-plugin in a folder without HulaPreview.rbxm.");
 			await run("rojo", ["build", join(cliDir, "studio/plugin.project.json"), "-o", dest]);
@@ -220,6 +282,9 @@ try {
 		case "agent":
 			if (args[0] === "setup") {
 				setupGuide(args);
+			} else if (args.length === 1 && args[0] === "watch") {
+				const { watchLayouts } = await import("./studio/watch.mjs");
+				await watchLayouts(process.cwd());
 			} else if (args.length === 1 && args[0] === "mcp") {
 				const { serve } = await import("./studio/agent-mcp.mjs");
 				await serve(process.cwd(), cliVersion);
@@ -267,10 +332,10 @@ try {
 		}
 		default:
 			fail(
-				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula reload [full|client|part <name>] | hula studio-plugin | hula agent setup [--print] | hula agent <command> | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
+				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula stop [--stale] | hula restart | hula status | hula doctor | hula reload [full|client|part <name>] | hula studio-plugin [--check|--update path] | hula agent setup [--print] | hula agent <command> | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
 			);
 	}
 } catch (e) {
-	stopChildren();
-	fail(e.message);
+	console.error(`hula: ${e.message}`);
+	shutdown(1);
 }

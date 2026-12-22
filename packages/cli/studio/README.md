@@ -7,12 +7,18 @@ Preview the same `App` that runs in the game in a resizable Studio dock. This fe
 
 ## First use
 
+The v0.5.0 plugin tracks mouse releases by button. Leaving the preview cancels a drag, including when a device preset extends beyond the dock.
+
 1. From an app using this CLI, run `bun run hula studio-plugin`. It builds `HulaPreview.rbxm` with Rojo and refuses to replace an existing file.
 2. Open Studio's **Plugins Folder**, move the file there and restart Studio. Rebuild and replace it when the plugin source changes.
 3. In the app's `hula.json`, set `studioPreview` to `true`. Keep your other settings.
 4. Run `bun dev`. Connect the Rojo plugin to the server it prints. In Edit mode, click **Plugins → Hula → Preview**. Check Studio's Output if loading fails.
 
-Edit `src/client/App.tsx` to change the component. Client module edits remount the app and reset React state. Hula watches CSS under `src/shared/styles` separately. Shared module edits refresh the runtime. Use **Reload** in the toolbar or `bun run hula reload full` to request a fresh UI session. Close the dock to unmount. Stop the dev command before switching projects.
+Edit `src/client/App.tsx` to change the component. Client module edits remount the app and reset React state. Hula watches CSS under `src/shared/styles` separately. Shared module edits refresh the runtime. Use **Reload** in the toolbar or `bun run hula reload full` to request a fresh UI session. Close the dock to unmount. Use [the stop command](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#stop-and-restart) before switching projects.
+
+## Studio DevTools
+
+[DevTools.luau](DevTools.luau) owns selection, device sizing, temporary CSS and error display. [source-index.mjs](source-index.mjs) sends unique TSX location hints. [plugin-file.mjs](plugin-file.mjs) checks or updates a local plugin on request. [agent-flows.mjs](agent-flows.mjs) handles opt-in agent recordings. [watch.mjs](watch.mjs) compares layouts following local changes. See the [DevTools guide](https://github.com/krno-net/Hula/blob/main/docs/DEVTOOLS.md).
 
 ## Existing apps
 

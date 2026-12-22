@@ -2,14 +2,27 @@
 local Input = {}
 
 -- Release can arrive through InputEnded, the originating InputObject, or window blur.
-function Input.tracker(emit)
+function Input.tracker(emit, buttons)
 	local active = {}
-	local function finish(key, input)
+	local function finish(key, input, release)
 		local record = active[key]
 		if not record or record.input ~= input then return end
 		active[key] = nil
 		if record.connection then record.connection:Disconnect() end
-		emit(input, record.processed)
+		emit(release or input, record.processed)
+	end
+	-- A GUI mouse-up can have its own InputObject. Only the ordered widget
+	-- event matches by button. Delayed state callbacks must match the press.
+	local function ended(key, input)
+		local record = active[key]
+		if not record then return end
+		finish(key, if buttons[key] then record.input else input, input)
+	end
+	local function leave()
+		for key in buttons do
+			local record = active[key]
+			if record then finish(key, record.input) end
+		end
 	end
 	local function begin(key, input, processed)
 		if active[key] then finish(key, active[key].input) end
@@ -20,7 +33,8 @@ function Input.tracker(emit)
 	local function clear()
 		for key, record in active do finish(key, record.input) end
 	end
-	return { begin = begin, finish = finish, clear = clear, held = function(key) return active[key] ~= nil end }
+	return { begin = begin, finish = finish, ended = ended, leave = leave, clear = clear,
+		held = function(key) return active[key] ~= nil end }
 end
 
 -- Only the isolated copy of @rbxts/services sees this adapter. Keep unrelated
@@ -43,9 +57,12 @@ function Input.service(real, source)
 	end })
 end
 
-function Input.bind(widget, host)
+function Input.bind(widget, host, bounds)
 	local began, changed, ended = Instance.new("BindableEvent"), Instance.new("BindableEvent"), Instance.new("BindableEvent")
-	local tracker = Input.tracker(function(input, processed) ended:Fire(input, processed) end)
+	local types = Enum.UserInputType
+	local tracker = Input.tracker(function(input, processed) ended:Fire(input, processed) end, {
+		[types.MouseButton1] = true, [types.MouseButton2] = true, [types.MouseButton3] = true,
+	})
 	local boxes = {}
 	local focus
 	local function add(child)
@@ -86,7 +103,10 @@ function Input.bind(widget, host)
 	local signals = {
 		host.InputBegan:Connect(start),
 		host.InputChanged:Connect(function(input) changed:Fire(input, false) end),
-		host.InputEnded:Connect(function(input) tracker.finish(key(input), input) end),
+		host.InputEnded:Connect(function(input) tracker.ended(key(input), input) end),
+		-- A device preset can be smaller or larger than the dock.
+		host.MouseLeave:Connect(tracker.leave),
+		bounds.MouseLeave:Connect(tracker.leave),
 		host.DescendantAdded:Connect(add),
 		host.DescendantRemoving:Connect(remove),
 		widget.WindowFocusReleased:Connect(function()

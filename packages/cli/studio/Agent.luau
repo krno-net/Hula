@@ -4,8 +4,9 @@ local Capture = require(script.Parent.Capture)
 local http = game:GetService("HttpService")
 local Agent = {}
 
+local devices = { "fit", "mobile", "tablet", "desktop" }
 local fields = {
-	inspect = {}, screenshot = {},
+	inspect = {}, screenshot = {}, device = { "name" }, ["audit-devices"] = {},
 	hover = { "x", "y" }, click = { "x", "y" }, scroll = { "x", "y", "wheel" },
 	drag = { "x", "y", "toX", "toY" }, key = { "key" }, text = { "text" },
 }
@@ -58,8 +59,19 @@ local function release(held)
 end
 
 local function interact(view, widget, cmd, live, held)
-	local size = widget.AbsoluteSize
+	local host = view.host
+	local size, origin = host.AbsoluteSize, host.AbsolutePosition
+	local visible = view.inputSize()
+	assert(visible, "ERR_OVERLAY")
 	local point, destination = validateInput(cmd, size)
+	local function toWidget(position)
+		local p = position + origin - widget.AbsolutePosition
+		return pointInside(visible, math.round(p.X), math.round(p.Y))
+	end
+	local function checkTarget()
+		assert(live() and host.AbsoluteSize == size and host.AbsolutePosition == origin
+			and view.inputSize() == visible, "ERR_CHANGED")
+	end
 	local input = game:GetService("UserInputService"):CreateVirtualInput(widget)
 	assert(input, "ERR_INPUT")
 	if cmd.action == "text" then
@@ -72,8 +84,10 @@ local function interact(view, widget, cmd, live, held)
 		input:SendKey(true, key, false)
 		held.up = function() input:SendKey(false, key, false) end
 	else
+		point = toWidget(point)
+		if destination then destination = toWidget(destination) end
 		input:SendMousePosition(point)
-		assert(live() and widget.AbsoluteSize == size, "ERR_CHANGED")
+		checkTarget()
 		if cmd.action == "scroll" then
 			input:SendPointerAction(point, { Wheel = cmd.wheel })
 		elseif cmd.action == "click" or destination then
@@ -85,7 +99,7 @@ local function interact(view, widget, cmd, live, held)
 			local start = point
 			for step = 1, 8 do
 				task.wait()
-				assert(live() and widget.AbsoluteSize == size, "ERR_CHANGED")
+				checkTarget()
 				local nextPoint = start:Lerp(destination, step / 8)
 				input:SendMousePosition(nextPoint)
 				point = nextPoint
@@ -96,6 +110,43 @@ local function interact(view, widget, cmd, live, held)
 	task.wait(0.2)
 end
 
+local function inspect(view, live, preset)
+	if preset then
+		-- Let the provider's resize debounce and deferred restyle finish.
+		task.wait(0.6)
+		assert(live() and view.device() == preset, "ERR_CHANGED")
+	end
+	assert(live() and view.document, "ERR_CHANGED")
+	local doc = view.document
+	return Inspect.read(view.host, doc.presence, doc)
+end
+
+local function selectDevice(view, name, live)
+	assert(live(), "ERR_CHANGED")
+	assert(table.find(devices, name) and view.device and view.device(name) == true, "ERR_DEVICE")
+end
+
+local function auditDevices(view, widget, live)
+	local original = view.device and view.device()
+	assert(table.find(devices, original), "ERR_DEVICE")
+	local reports = {}
+	local selected
+	local ok, message = pcall(function()
+		for _, name in devices do
+			selectDevice(view, name, live)
+			selected = name
+			reports[name] = inspect(view, live, name)
+		end
+	end)
+	-- A closed dock resets itself. Leave a manual preset change alone.
+	if widget.Enabled and view.device() == selected then
+		assert(view.device(original) == true, "ERR_DEVICE")
+	end
+	if not ok then error(message) end
+	assert(live(), "ERR_CHANGED")
+	return reports
+end
+
 local function execute(view, widget, cmd, live, held)
 	assert(live(), "ERR_CHANGED")
 	local action = cmd.action
@@ -104,9 +155,14 @@ local function execute(view, widget, cmd, live, held)
 	for field in cmd do
 		assert(field == "ticket" or field == "action" or table.find(allowed, field), "ERR_COMMAND")
 	end
-	if #allowed > 0 then interact(view, widget, cmd, live, held) end
-	assert(live() and view.document, "ERR_CHANGED")
-	local report = Inspect.read(view.host, view.document.presence)
+	if action == "audit-devices" then
+		return auditDevices(view, widget, live)
+	elseif action == "device" then
+		selectDevice(view, cmd.name, live)
+	elseif #allowed > 0 then
+		interact(view, widget, cmd, live, held)
+	end
+	local report = inspect(view, live, cmd.name)
 	if action == "screenshot" then
 		assert(not report.truncated, "ERR_TOO_LARGE")
 		report.rgba = Capture.read(view.host, live)
@@ -118,9 +174,11 @@ end
 function Agent.bind(marker, widget, current)
 	local closed, busy, last = false, false, nil
 	local held = {}
-	local changed
+	local changed, pending
 	local function receive(value)
-		if closed or busy or #value > 256 then return end
+		if closed or #value > 256 then return end
+		-- The next replay step can arrive while the previous POST finishes.
+		if busy then pending = value return end
 		local ok, request = pcall(http.JSONDecode, http, value)
 		if not ok or type(request) ~= "table" or not integer(request.port, 1024, 65535) then return end
 		local id = request.id
@@ -148,6 +206,10 @@ function Agent.bind(marker, widget, current)
 			if not closed and (not success or live()) then post(url .. cmd.ticket, result) end
 		end)
 		busy = false
+		if pending and not closed then
+			task.defer(receive, pending)
+			pending = nil
+		end
 		if not delivered and not closed then warn("[Hula] Agent request failed. Check localhost HTTP access and retry.") end
 	end
 	local function connect()
@@ -163,6 +225,7 @@ function Agent.bind(marker, widget, current)
 	connect()
 	return function()
 		closed = true
+		pending = nil
 		pcall(release, held)
 		added:Disconnect()
 		removed:Disconnect()

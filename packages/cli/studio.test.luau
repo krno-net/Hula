@@ -53,6 +53,13 @@ assert(title.parent == 1 and title.x == 20 and title.y == 30)
 assert(title.target == "title" and #title.text == 160 and title.fits == false)
 assert(title.opacity == 0.75 and title.color == "#abcdef")
 assert(report.nodes[3].text == nil)
+local detailed = Inspect.read(host, nil, {
+	inspectElement = function(_, item)
+		if item == label then return { source = "src/client/App.tsx:8", color = "red" } end
+	end,
+})
+assert(detailed.nodes[2].details.source == "src/client/App.tsx:8")
+assert(detailed.nodes[3].details == nil and detailed.nodes[3].text == nil)
 assert(Inspect.read(gui("Frame", table.create(601, input))).truncated)
 print("Studio inspection validation passed")
 
@@ -71,7 +78,7 @@ local Input = require("./studio/Input")
 local released, disconnected = {}, 0
 local tracker = Input.tracker(function(input, processed)
 	table.insert(released, { input, processed })
-end)
+end, {left = true, right = true})
 local drag, key = {}, {}
 tracker.begin("left", drag, false).connection = {
 	Disconnect = function() disconnected += 1 end,
@@ -86,6 +93,26 @@ assert(#released == 1 and disconnected == 1 and not tracker.held("left"))
 tracker.clear()
 tracker.clear()
 assert(#released == 2 and released[2][2] and not tracker.held("K"))
+-- The widget can report mouse-up on a different control with a new object.
+local up, touch = {}, {}
+tracker.begin("left", drag, false)
+tracker.begin("right", {}, false)
+tracker.begin("K", key, true)
+tracker.begin(touch, touch, false)
+tracker.ended("left", up)
+tracker.finish("left", drag)
+tracker.ended("left", up)
+assert(#released == 3 and released[3][1] == up and not tracker.held("left"))
+assert(tracker.held("right"))
+tracker.begin("left", {}, false)
+tracker.finish("left", drag) -- late state callback from the previous press
+assert(tracker.held("left"))
+tracker.leave()
+tracker.leave()
+assert(#released == 5 and not tracker.held("left") and not tracker.held("right"))
+assert(tracker.held("K") and tracker.held(touch))
+tracker.clear()
+assert(#released == 7)
 local real = { InputBegan = "game", name = "real" }
 function real:Read() return self.name end
 local source = { began = "dock", held = tracker.held, mouse = function() return 23 end, focused = function() return "box" end }

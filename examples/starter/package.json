@@ -4,6 +4,10 @@
 	"version": "0.0.0",
 	"scripts": {
 		"dev": "hula dev",
+		"stop": "hula stop",
+		"restart": "hula restart",
+		"status": "hula status",
+		"doctor": "hula doctor",
 		"build": "hula build",
 		"add": "hula add"
 	},

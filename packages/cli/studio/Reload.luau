@@ -27,7 +27,7 @@ local function create(live, storage)
 		end
 		tree:Destroy()
 	end
-	local session = { count = 0, root = root }
+	local session = { count = 0, root = root, state = {} }
 	function session.destroy()
 		drop(root)
 		runtime = nil
@@ -61,9 +61,10 @@ local function create(live, storage)
 		session.count += 1
 		local entry = child(session.client, live:GetAttribute("Entry"))
 		assert(entry:IsA("ModuleScript"), "The preview entry must be a ModuleScript")
-		local app = runtime.import(script, entry).App
+		local exports = runtime.import(script, entry)
+		local app = exports.App
 		assert(type(app) == "function", "Export function App() from the preview entry")
-		return app, child(child(storage, "TS"), live:GetAttribute("Styles"))
+		return app, child(child(storage, "TS"), live:GetAttribute("Styles")), exports.Previews
 	end
 	return session
 end

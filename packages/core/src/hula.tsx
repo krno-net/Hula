@@ -68,6 +68,9 @@ function readSheets(folder: Instance | undefined): string[] {
 export interface HulaProviderProps {
 	/** A folder of stylesheets (StringValues). Edits to them restyle the UI live. */
 	styles?: Instance;
+	/** Optional Studio DevTools data. Omitting these keeps inspection and refresh storage off. */
+	previewSources?: ReadonlyMap<string, string>;
+	previewState?: Map<string, string | boolean | number>;
 	/** Extra stylesheet text, applied after `styles`. */
 	css?: string[];
 	/** Classes on the root element, e.g. "dark". */
@@ -121,9 +124,30 @@ export function ReloadBoundary({ name, children }: { name: string; children?: Ht
 	return Hula.createElement(React.Fragment, { key: tostring(generation) }, children);
 }
 
+/** Keep a named primitive across Studio client refreshes. Full reloads start a new store. */
+export function usePreviewState<T extends string | number | boolean>(key: string, initial: T) {
+	const store = useHulaDocument()?.previewState;
+	const valid = key.size() > 0 && key.size() <= 80;
+	const [value, setValue] = useState<T>(() => {
+		const saved = valid ? store?.get(key) : undefined;
+		const compatible = (typeIs(initial, "string") && typeIs(saved, "string"))
+			|| (typeIs(initial, "number") && typeIs(saved, "number"))
+			|| (typeIs(initial, "boolean") && typeIs(saved, "boolean"));
+		return compatible ? saved as T : initial;
+	});
+	useEffect(() => {
+		if (!valid || store === undefined || (!store.has(key) && store.size() >= 128)) return;
+		if (typeIs(value, "string") && value.size() > 4096) store.delete(key);
+		else store.set(key, value);
+	}, [key, value, store]);
+	return [value, setValue] as const;
+}
+
 /** The root of a Hula document: loads the stylesheets and plays the part of <html>. */
 export function HulaProvider({
 	styles,
+	previewSources,
+	previewState,
 	css,
 	className,
 	font,
@@ -237,6 +261,9 @@ export function HulaProvider({
 		return `${revision}|${cssRevRef.current}|${viewport.X}x${viewport.Y}`;
 	}, [styles, css, font, icons, revision, viewport]);
 	const doc = docRef.current!;
+	doc.engine.inspectRules = previewSources !== undefined;
+	doc.previewSources = previewSources;
+	doc.previewState = previewState;
 	doc.scale = resolvedScale;
 	doc.randomizeNames = randomizeNames === true;
 

@@ -12,6 +12,8 @@
 	"files": [
 		"hula.mjs",
 		"dev.mjs",
+		"dev-session.mjs",
+		"diagnostics.mjs",
 		"studio",
 		"scaffold.mjs",
 		"guide-app.md",

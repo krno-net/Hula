@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -151,4 +151,179 @@ test("Agent Update loopback accepts one claimant, rejects browser origins and te
 	assert.equal(existsSync(feed.path + ".lock"), false);
 	feed.stop();
 	assert.equal(existsSync(feed.path), false);
+});
+
+test("Only opted-in, successful agent pointer and key commands are recorded and replayed", async (t) => {
+	const dir = project(t);
+	const file = join(dir, "node_modules/.cache/hula/evidence/recording.json");
+	const calls = [];
+	const run = (...args) => runAgent(dir, args, async (_, cmd) => {
+		calls.push(cmd);
+		return layout;
+	});
+	await run("click", "0", "0");
+	assert.equal((await run("record", "status")).active, false);
+	assert.equal(existsSync(file), false);
+	await assert.rejects(run("replay"), /No recorded/);
+	assert.equal((await run("record", "start")).active, true);
+	await assert.rejects(run("record", "start"), /Already/);
+	await run("text", "sample input");
+	await run("inspect");
+	await run("device", "mobile");
+	await assert.rejects(runAgent(dir, ["key", "A"], async () => ({ error: "ERR_INPUT" })), /test input/);
+	const steps = [["hover", "1", "0"], ["click", "1", "0"], ["scroll", "0", "0", "-1"],
+		["drag", "0", "0", "1", "0"], ["key", "Tab"]];
+	for (const step of steps) await run(...step);
+	await assert.rejects(run("replay"), /Stop recording/);
+	assert.equal((await run("record", "stop")).count, steps.length);
+	await run("key", "Return");
+	const saved = readFileSync(file, "utf8");
+	assert.deepEqual(JSON.parse(saved).steps, steps);
+	assert.doesNotMatch(saved, /sample input|Play|text/);
+	calls.length = 0;
+	const result = await run("replay");
+	assert.equal(result.replayed, steps.length);
+	assert.deepEqual(result.nodes, layout.nodes);
+	assert.deepEqual(calls, steps.map(parseAction));
+	assert.equal(readFileSync(file, "utf8"), saved);
+	let count = 0;
+	await assert.rejects(runAgent(dir, ["replay"], async () => ++count === 2 ? { error: "ERR_BOUNDS" } : layout), /step 2 of 5/);
+	assert.equal(count, 2);
+	await run("record", "clear");
+	assert.equal(existsSync(file), false);
+});
+
+test("Recordings expire, stop at capacity and cannot be revived by an in-flight action", async (t) => {
+	const dir = project(t);
+	const control = (mode) => runAgent(dir, ["record", mode]);
+	const click = () => runAgent(dir, ["click", "0", "0"], async () => layout);
+	const { limit, expires } = await control("start");
+	assert.equal(limit, 32);
+	for (let i = 0; i <= limit; i++) await click();
+	const full = await control("status");
+	assert.equal(full.count, limit);
+	assert.equal(full.active, false);
+	await control("start");
+	await runAgent(dir, ["key", "Tab"], async () => {
+		await control("clear");
+		await control("start");
+		return layout;
+	});
+	assert.equal((await control("status")).count, 0);
+	t.mock.method(Date, "now", () => expires + 600000);
+	await click();
+	const expired = await control("status");
+	assert.equal(expired.active, false);
+	assert.equal(expired.count, 0);
+});
+
+test("Replay rejects malformed or oversized local recordings before sending any action", async (t) => {
+	const dir = project(t);
+	await runAgent(dir, ["record", "start"]);
+	await runAgent(dir, ["record", "stop"]);
+	const file = join(dir, "node_modules/.cache/hula/evidence/recording.json");
+	const data = JSON.parse(readFileSync(file, "utf8"));
+	const step = ["key", "Tab"];
+	let calls = 0;
+	const replay = () => runAgent(dir, ["replay"], async () => { calls++; return layout; });
+	for (const bad of [["text", "private"], ["click", "16384", "0"], ["key", "F1"], ["replay"], ["inspect"],
+		["scroll", "0", "0", "0"], ["device", "mobile"], ["click", "1", "2", "3"], null, {}]) {
+		writeFileSync(file, JSON.stringify({ ...data, steps: [step, bad] }));
+		await assert.rejects(replay(), /Invalid agent recording/);
+	}
+	for (const invalid of ["{", " ".repeat(4097), JSON.stringify({ ...data, steps: Array(33).fill(step) }),
+		JSON.stringify({ ...data, steps: [step], other: true })]) {
+		writeFileSync(file, invalid);
+		await assert.rejects(replay(), /Invalid agent recording/);
+	}
+	rmSync(file);
+	const other = join(dir, "other.json");
+	writeFileSync(other, JSON.stringify({ ...data, steps: [step] }));
+	symlinkSync(other, file);
+	await assert.rejects(replay(), /Invalid agent recording/);
+	assert.equal(calls, 0);
+});
+
+test("Recording respects the local writer lock and refuses redirected cache directories", async (t) => {
+	const dir = project(t);
+	const control = (mode) => runAgent(dir, ["record", mode]);
+	const lock = join(dir, "node_modules/.cache/hula/evidence/recording.json.lock");
+	await control("start");
+	assert.equal(existsSync(lock), false);
+	mkdirSync(lock);
+	await assert.rejects(control("stop"), /recording busy/);
+	assert.equal((await control("status")).active, true);
+	rmSync(lock, { recursive: true });
+	await control("stop");
+	assert.equal(existsSync(lock), false);
+	const redirected = project(t);
+	symlinkSync(join(dir, "node_modules"), join(redirected, "node_modules"), "junction");
+	await assert.rejects(runAgent(redirected, ["record", "start"]), /local agent cache/);
+	assert.equal((await control("status")).active, false);
+});
+
+test("Verify saves a fresh snapshot and compares bounded style details by value", async (t) => {
+	const dir = project(t);
+	const details = { source: "src/client/App.tsx:9", color: "red" };
+	const tree = (details) => ({ ...layout, nodes: [{ ...button, details }] });
+	const verify = (fields) => runAgent(dir, ["verify"], async (_, cmd) => {
+		assert.deepEqual(cmd, { action: "inspect" });
+		return tree(fields);
+	});
+	await assert.rejects(verify(details), /snapshot/);
+	const baseline = await runAgent(dir, ["snapshot"], async () => tree(details));
+	assert.deepEqual(JSON.parse(readFileSync(baseline.snapshot, "utf8")).layout.nodes[0].details, details);
+	assert.deepEqual((await verify({ color: "red", source: details.source })).comparison.changed, []);
+	const result = await verify({ ...details, color: "green" });
+	assert.deepEqual(result.comparison.changed, [{ key: "#play", fields: ["details"] }]);
+	assert.deepEqual((await runAgent(dir, ["compare"])).changed, result.comparison.changed);
+	const fields = Object.fromEntries(Array.from({ length: 32 }, (_, i) => ["field" + i, "é".repeat(90)]));
+	assert.deepEqual(validateLayout(tree(fields)).nodes[0].details, fields);
+	for (const bad of [null, [], 1, { color: {} }, { nested: [] }, { n: 1 }, { x: "é".repeat(91) },
+		{ ["a".repeat(181)]: "x" }, { ...fields, extra: "x" }]) {
+		await assert.rejects(verify(bad), /Invalid Studio node/);
+	}
+	assert.deepEqual((await runAgent(dir, ["compare"])).changed, result.comparison.changed);
+});
+
+test("Audit all device presets with complete, validated responses only", async (t) => {
+	const dir = project(t);
+	const presets = ["fit", "mobile", "tablet", "desktop"];
+	const layouts = Object.fromEntries(presets.map((name, i) => [name, { ...layout, width: 100 + i }]));
+	for (const name of presets) {
+		const result = await runAgent(dir, ["device", name], async (_, cmd) => {
+			assert.deepEqual(cmd, { action: "device", name });
+			return layouts[name];
+		});
+		assert.equal(result.device, name);
+		assert.equal(result.width, layouts[name].width);
+	}
+	const run = (reply) => runAgent(dir, ["audit-devices"], async (_, cmd) => {
+		assert.deepEqual(cmd, { action: "audit-devices" });
+		return reply;
+	});
+	const { devices } = await run({ ...layouts, mobile: { ...layout, truncated: true } });
+	assert.deepEqual(devices.map((row) => row.name), presets);
+	assert.equal(devices[1].issues[0].issue, "incomplete-tree");
+	assert.equal(devices[2].issueCount, 0);
+	await assert.rejects(run({ fit: layout }), /Incomplete/);
+	await assert.rejects(run({ ...layouts, other: layout }), /Incomplete/);
+	await assert.rejects(run({ ...layouts, tablet: {} }), /Invalid Studio layout/);
+	await assert.rejects(run({ error: "ERR_DEVICE" }), /device unavailable/);
+});
+
+test("CLI and MCP enforce exact recording, verification and device arguments", async () => {
+	for (const [action, args, expected] of [
+		["record", { mode: "start" }, ["record", "start"]], ["device", { name: "tablet" }, ["device", "tablet"]],
+		["audit_devices", {}, ["audit-devices"]], ["verify", {}, ["verify"]], ["replay", {}, ["replay"]],
+	]) {
+		const call = (values) => respond({ id: 1, method: "tools/call", params: {
+			name: "studio_" + action, arguments: values,
+		} }, "unused", "test", async (_, argv) => ({ argv }));
+		assert.deepEqual(JSON.parse((await call(args)).result.content[0].text).argv, expected);
+		assert.equal((await call({ ...args, path: "other.json" })).error.code, -32602);
+		if (Object.keys(args).length) assert.equal((await call({ [Object.keys(args)[0]]: "other" })).error.code, -32602);
+	}
+	for (const argv of [["device", "tv"], ["audit-devices", "fit"], ["record"], ["record", "resume"],
+		["verify", "other.json"], ["replay", "other.json"]]) assert.throws(() => parseAction(argv), /Usage/);
 });

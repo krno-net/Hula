@@ -1104,3 +1104,39 @@ describe("Headless Full-App Integration: StressTest (120 buttons + 24 churn card
 		expect(openedAfterUnmount).toBe(false);
 	});
 });
+
+test("DevTools reads computed styles and preserves only opted-in state across client remounts", () => {
+	const { HulaProvider, Hula, usePreviewState } = coreModule;
+	const store = new Map<string, boolean>();
+	const source = new Map([["button#menu", "src/client/App.tsx:2"]]);
+	function run(saved: Map<string, boolean>, expected: boolean) {
+		resetRobloxRuntime();
+		const root = createRoot(new ScreenGui("preview") as unknown as HostInstance);
+		let doc: InstanceType<typeof coreModule.DocumentRegistry> | undefined;
+		let toggle: () => void;
+		let current: boolean | undefined;
+		function App() {
+			const [value, setValue] = usePreviewState<boolean>("menu", true);
+			current = value;
+			toggle = () => setValue(false);
+			return Hula.createElement("button", { id: "menu", style: "display:flex;color:red" }, "Menu");
+		}
+		act(() => root.render(ReactMock.createElement(HulaProvider, {
+			previewSources: source,
+			previewState: saved,
+			onDocument: (value: InstanceType<typeof coreModule.DocumentRegistry>) => { doc = value; },
+		}, ReactMock.createElement(App))));
+		expect(current).toBe(expected);
+		const [gui] = doc!.previewElements.keys();
+		expect(doc!.inspectElement(gui)?.get("source")).toBe("src/client/App.tsx:2");
+		expect(doc!.inspectElement(gui)?.get("display")).toBe("flex");
+		expect(doc!.inspectElement(gui)?.get("matched")).toBe("[inline]");
+		act(() => toggle());
+		expect(saved.get("menu")).toBe(false);
+		act(() => root.unmount());
+		expect([...doc!.previewElements.keys()]).toHaveLength(0);
+	}
+	run(store, true);
+	run(store, false);
+	run(new Map(), true);
+});

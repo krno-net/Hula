@@ -11,7 +11,11 @@ pnpm exec hula add --all         # every component; already done, prints "skippe
 pnpm dev                         # rbxtsc -w + rojo serve, needs rojo on PATH
 ```
 
-Then connect the Rojo plugin in Studio and press Play.
+Then connect the Rojo plugin in Studio and press Play. Run `bun run stop` or `pnpm run stop` from another terminal in this folder to stop both watchers.
+
+## Studio playground
+
+[Preview the inventory](../../docs/DEVTOOLS.md#try-it-in-the-starter) with local sample data and switch between empty, loading and long-name fixtures.
 
 ## Components
 

@@ -5,19 +5,19 @@ Use the Hula dock to work on a menu or HUD without pressing Play. Rojo syncs com
 > [!WARNING]
 > Preview runs code from your app and its dependencies in Studio's plugin context. Open it only in a trusted place. Keep `LoadStringEnabled` off.
 
-You need Node.js 20+, Bun, Rojo on your PATH, the Rojo Studio plugin and a Hula **app**. Module libraries and custom Rojo layouts are outside this guide. New v0.4.0 apps already have a separate `App.tsx`. Go straight to [Enable the preview](#enable-the-preview).
+You need Node.js 20+, Bun, Rojo on your PATH, the Rojo Studio plugin and a Hula **app**. Module libraries and custom Rojo layouts are outside this guide. New v0.5.0 apps already have a separate `App.tsx`. Go straight to [Enable the preview](#enable-the-preview).
 
 ## Upgrade an existing app
 
-For a release-pinned Bun app on v0.3.0 or earlier, stop `bun dev` and run the following from the folder containing `hula.json` and `bun.lock`. If the project already uses v0.4.0 or newer, keep its version and use the matching plugin.
+For a release-pinned Bun app on v0.4.0 or earlier, stop `bun dev` and run the following from the folder containing `hula.json` and `bun.lock`. If the project already uses v0.5.0 or newer, keep its version and use the matching plugin.
 
 ```sh
-bun run update:hula --check --to v0.4.0
-bun run update:hula --to v0.4.0
+bun run update:hula --check --to v0.5.0
+bun run update:hula --to v0.5.0
 bun run hula --version
 ```
 
-Check for `hula v0.4.0`. The update changes the CLI and core package pins and runs the package manager. If installation stops after the pins change, run `bun install` and check the version again. Your source and `hula.json` stay intact.
+Check for `hula v0.5.0`. The update changes the CLI and core package pins and runs the package manager. If installation stops after the pins change, run `bun install` and check the version again. Your source and `hula.json` stay intact.
 
 Already exporting a named `App` from `src/client/App.tsx`? Skip the component split and [replace the plugin](#enable-the-preview). To review the new agent instructions without overwriting an existing guide, run `bun run hula agent setup --print`.
 
@@ -62,6 +62,23 @@ import { App } from "./App";
 3. Run `bun dev`. Connect the Rojo plugin to the address it prints. In Edit mode open **Plugins → Hula → Preview**.
 4. Save a label change in `src/client/App.tsx`. Client edits remount the UI and reset React state. Change a rule under `src/shared/styles` to update the styles independently.
 
+See [Studio DevTools](DEVTOOLS.md) for the inspector, live CSS editor, device presets, compiler overlay and optional state retention.
+
+## Stop and restart
+
+The stop command requires v0.5.0 or newer. In a new project, open another terminal in the same project folder and run `bun run stop`. Hula asks that project's dev process to close the TypeScript watcher, Rojo and preview. Run `bun dev` again and reconnect Rojo. The Studio plugin stays installed.
+
+For an existing app with the updated CLI, use `bun run hula stop` directly or add `"stop": "hula stop"` to the `scripts` object in `package.json`. Keep your existing `dev` command, including any Node preload. An existing custom `stop` script takes precedence.
+
+After a crash, the next start recovers preview files if the recorded owner has exited. Older CLIs left no owner record. If you see **Local cursors already active**, first close any older dev, agent and cursor commands for this project. Then run the following with the updated CLI.
+
+```sh
+bun run hula stop --stale
+bun dev
+```
+
+Use `--stale` only after checking those commands have stopped. It clears the local cursor, agent request and reload files and empty writer locks. It refuses to clear an active tracked session. Saved screenshots and other cache files stay in place. If a crash left a separate Rojo process running, close it from its original terminal.
+
 ## Reload the UI
 
 These controls require the v0.4.0 CLI, core and plugin or newer. After [upgrading](#upgrade-an-existing-app), restart `bun dev` and reconnect Rojo.
@@ -93,6 +110,8 @@ export function App() {
 `bun run hula reload part hud` remounts `PlayerHud` with the current code. State owned by `App` and `MainMenu` survives. Editing the client source still reloads the client tree. An unknown panel name produces a warning in Studio Output.
 
 ## Test input in the dock
+
+With the v0.5.0 plugin, releasing over another control ends a mouse drag. Moving outside the preview or losing dock focus cancels it. Move back over the control without pressing to check that the value stays put.
 
 Click inside Preview to give it keyboard focus. Try a slider drag, release outside the thumb and type in a text box. Use `onInputBegan`, `onInputChanged`, `onInputEnded`, `isKeyDown`, `isCtrlDown`, `getMouseLocation` and `getFocusedTextBox` from `@hula/core`. Disconnect subscriptions on unmount. Ignore processed keys when a text box has focus.
 
@@ -135,11 +154,11 @@ The v0.1.1 and v0.2.0 starters had no target IDs. Add them or use an existing `i
 
 | Symptom | What to check |
 |---|---|
-| Unknown command | Run `bun run hula --version` in the app and confirm the local CLI is v0.4.0 or newer for input and reload commands. |
+| Unknown command | Run `bun run hula --version` in the app and confirm the local CLI is v0.4.0 or newer for input and reload commands, or v0.5.0 for DevTools. |
 | Missing preview module | Check the named `App` export, filename case and compiler output. Restart `bun dev` after changing settings. |
 | Dock closes immediately | Connect Rojo first. Use Edit mode and check Studio's Output for the load error. |
 | Loading times out | Check every import for code that waits for a player or game state. |
 | Shared module edits do not appear | Check Rojo and try `bun run hula reload full`. Older versions can require a Studio restart. |
-| Preview already active after a crash | Stop other dev processes before removing a stale `node_modules/.cache/hula/reload.txt`. |
+| Preview or local cursors already active | [Stop the project or recover stale files](#stop-and-restart) before starting a second dev server. |
 
 To disable preview, close the dock, stop the dev command, set `studioPreview` to `false` and restart `bun dev`. The game still uses `main.client.tsx`. Normal builds and exports use the original Rojo project.

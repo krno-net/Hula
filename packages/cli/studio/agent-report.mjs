@@ -1,4 +1,6 @@
 // Normalize the bounded dock tree before auditing it or saving it as evidence.
+import { isDeepStrictEqual } from "node:util";
+
 const number = (v, min = -1e6, max = 1e6) => Number.isFinite(v) && v >= min && v <= max;
 const color = (v) => typeof v === "string" && /^#[\da-f]{6}$/i.test(v);
 const text = (v) => typeof v === "string" && v.length <= 640;
@@ -6,7 +8,15 @@ const checks = {
 	parent: Number.isInteger, kind: text, target: text, x: number, y: number, w: number, h: number,
 	background: color, opacity: (n) => number(n, 0, 1), z: number, clip: isBoolean,
 	text, fits: isBoolean, size: number, font: text, weight: text, color, align: text, active: isBoolean, scrollY: number,
+	details: validDetails,
 };
+
+function validDetails(value) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+	const entries = Object.entries(value);
+	return entries.length <= 32 && entries.every(([key, field]) =>
+		key.length > 0 && Buffer.byteLength(key) <= 180 && typeof field === "string" && Buffer.byteLength(field) <= 180);
+}
 
 function isBoolean(value) {
 	return typeof value === "boolean";
@@ -83,7 +93,7 @@ export function compare(before, after) {
 	for (const [key, node] of next) {
 		const prior = old.get(key);
 		if (!prior) continue;
-		const fields = [...new Set([...Object.keys(node), ...Object.keys(prior)])].filter((k) => node[k] !== prior[k]);
+		const fields = [...new Set([...Object.keys(node), ...Object.keys(prior)])].filter((k) => !isDeepStrictEqual(node[k], prior[k]));
 		if (fields.length) changed.push({ key, fields });
 	}
 	return {
