@@ -1,14 +1,13 @@
 // Serve fresh ModuleScripts through Rojo. Only the disposable dev tree gets a different TS bootstrap.
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceIndex } from "./source-index.mjs";
-import { previewConflict } from "../../dev/session.mjs";
+import { openSignal, signals, updateSignal } from "../../dev/session-files.mjs";
 
 const plugin = join(dirname(fileURLToPath(import.meta.url)), "../plugin");
 const runtime = 'local TS = require(game:GetService("ReplicatedStorage"):WaitForChild("rbxts_include"):WaitForChild("RuntimeLib"))';
-const signal = (cwd) => join(cwd, "node_modules/.cache/hula/reload.txt");
 const playMain = `if game:GetService("RunService"):IsStudio() then
 	local live = game:GetService("ReplicatedStorage"):WaitForChild("HulaLive", 15)
 	assert(live, "Connect the Hula dev project before starting Play")
@@ -21,16 +20,7 @@ export function requestReload(cwd, args) {
 	const [scope = "full", part] = args;
 	const named = scope === "part" && args.length === 2 && /^[\w-]{1,64}$/.test(part);
 	if (!named && (args.length > 1 || !["full", "client"].includes(scope))) throw new Error("Usage: hula reload [full|client|part <name>]");
-	const file = signal(cwd);
-	if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error("Start hula dev with studioPreview enabled first.");
-	const id = randomUUID();
-	const staging = file + "." + id;
-	writeFileSync(staging, (named ? "part:" + part : scope) + ":" + id, { flag: "wx" });
-	try {
-		renameSync(staging, file);
-	} finally {
-		rmSync(staging, { force: true });
-	}
+	updateSignal(cwd, signals.reload, () => (named ? "part:" + part : scope) + ":" + randomUUID());
 }
 
 // roblox-ts registers each module with the importing RuntimeLib before require.
@@ -104,14 +94,7 @@ export function openReload(cwd, temp, options) {
 	const game = options.play ? join(temp, "game") : undefined;
 	const syncClient = mirror(join(cwd, "out/client"), client, game);
 	const syncShared = mirror(join(cwd, "out/shared"), shared);
-	const request = signal(cwd);
-	mkdirSync(dirname(request), { recursive: true });
-	try {
-		writeFileSync(request, "full:" + randomUUID(), { flag: "wx" });
-	} catch (error) {
-		if (error.code === "EEXIST") throw previewConflict("Preview");
-		throw error;
-	}
+	const request = openSignal(cwd, signals.reload, "full:" + randomUUID());
 	let timer, watcher, pending, lastError, closed = false;
 	function stop() {
 		if (closed) return;
@@ -119,7 +102,7 @@ export function openReload(cwd, temp, options) {
 		clearInterval(timer);
 		clearTimeout(pending);
 		watcher?.close();
-		rmSync(request, { force: true });
+		request.stop();
 	}
 	// A mirror can finish before the next one fails. Retain the strongest
 	// pending request until the revision file is successfully published.
@@ -171,7 +154,7 @@ export function openReload(cwd, temp, options) {
 			live: {
 				$className: "Folder",
 				$attributes: { Entry: options.entry, Styles: options.styles, PreserveState: options.preserveState },
-				Client: { $path: client }, Shared: { $path: shared }, Revision: { $path: request },
+				Client: { $path: client }, Shared: { $path: shared }, Revision: { $path: request.path },
 			},
 		};
 	} catch (error) {

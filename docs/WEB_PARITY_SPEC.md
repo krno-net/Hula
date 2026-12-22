@@ -1,24 +1,89 @@
-# Hula Web-Parity Specification (Browser Live View ↔ Roblox Studio)
+# HTML and CSS support in Hula
 
-This document defines the exact HTML, CSS, interactive attributes, and icon subset guaranteed to render consistently in both a browser Live View and Roblox Studio via `@hula/core`. Also exported programmatically as `HULA_WEB_PARITY_SPEC` from `@hula/core`.
+Use this reference when translating a web interface to native Roblox UI. The machine-readable list is [`HULA_WEB_PARITY_SPEC`](../packages/core/src/spec.ts) in `@hula/core`. Check text fit and interaction in Studio because native rendering can differ from a browser.
 
-## 1. Supported HTML Tags
-`a`, `abbr`, `address`, `article`, `aside`, `b`, `blockquote`, `body`, `br`, `button`, `caption`, `code`, `dd`, `del`, `details`, `dfn`, `dialog`, `div`, `dl`, `dt`, `em`, `fieldset`, `figcaption`, `figure`, `footer`, `form`, `h1`–`h6`, `header`, `hgroup`, `hr`, `i`, `img`, `input`, `ins`, `kbd`, `label`, `legend`, `li`, `main`, `mark`, `menu`, `meter`, `nav`, `ol`, `optgroup`, `option`, `output`, `p`, `pre`, `progress`, `q`, `s`, `samp`, `search`, `section`, `select`, `small`, `span`, `strong`, `sub`, `summary`, `sup`, `svg`, `table`, `tbody`, `td`, `textarea`, `tfoot`, `th`, `thead`, `time`, `tr`, `u`, `ul`, `var`.
+[HTML](#supported-html-tags) · [CSS](#supported-css) · [Typography](#typography) · [Attributes](#interactive-attributes) · [Icons](#built-in-icons) · [Limits](#known-limits)
 
-## 2. Supported CSS
-- **Units**: `px`, `rem`, `em`, `%`, `vw`, `vh`, `dvw`, `dvh`, `vmin`, `vmax`, `fr` (grid), `deg`, `turn`, `rad`, `ms`, `s`.
-- **Functions**: `var(--token, fallback)`, `calc()`, `linear-gradient()`, `oklch()`, `oklch(from ... l c h / alpha)`, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `color-mix()`, `repeat(N, 1fr)`, `minmax()`, `anchor()`, `anchor-size()`.
-- **Layout**: `display` (`block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `none`), `position` (`static`, `relative`, `absolute`, `fixed`, `sticky`), `flex-*`, `justify-content`, `align-items`, `align-self`, `place-items`, `place-content`, `gap`/`row-gap`/`column-gap`, `grid-template-columns`, `width`/`height`/`min-*`/`max-*`, `aspect-ratio`, `margin*` (including `margin: 0 auto` centering & `margin-left: auto` push), `padding*`, `inset*`, `overflow*`, `z-index`.
-- **Visual**: `background`/`background-color`/`linear-gradient()` (`UIGradient`), `color`, `accent-color`, `opacity`, `visibility`, `border*`, uniform & per-corner `border-radius`, `outline*`, `box-shadow` (focus rings, 9-slice soft drop shadows, and `inset` specular highlights), `object-fit` (`cover`, `contain`, `fill`).
-- **Typography**: `font` shorthand, `font-family` (`Inter`, `Gotham`, `BuilderSans`, monospace), `font-size`, `font-weight`, `font-style`, `line-height`, `text-align`, `text-transform`, `text-decoration`, `text-overflow: ellipsis`, `white-space`, `list-style`.
-- **Motion & Interaction**: `cursor`, `pointer-events`, `transform` (`translate`, `scale`, `rotate`), `translate`, `scale`, `rotate`, `transition*`, `animation*`, `@keyframes`, `@starting-style`, `position-area`.
-- **Selectors**: tag, `.class`, `#id`, `[attr]`, `[attr=val]`, `:hover`, `:active`, `:focus`, `:focus-visible`, `:disabled`, `:checked`, `:open`, `:popover-open`, `:invalid`, `:user-invalid`, `:empty`, `:first-child`, `:last-child`, `:not()`, `:is()`, `:where()`, `:has()`, `::before`, `::after`, `::placeholder`, `::backdrop`, `@layer`, `@media`, CSS nesting (`&`).
+## Supported HTML tags
 
-## 3. Interactive & Component Attributes
-`popover`, `popovertarget`, `popovertargetaction`, `command`, `commandfor`, `closedby`, `role`, `aria-selected`, `aria-expanded`, `aria-checked`, `aria-current`, `aria-disabled`, `aria-invalid`, `aria-controls`, `data-variant`, `data-size`, `data-state`, `data-align`, `data-side`, `data-orientation`, `data-context-menu`, `data-tooltip-trigger`, `data-action`, `data-highlighted`, `data-selected`, `data-position`.
+- **Structure** · `html`, `body`, `main`, `header`, `footer`, `nav`, `aside`, `section`, `article`, `address`, `div`
+- **Headings** · `h1`, `h2`, `h3`, `h4`, `h5`, `h6`
+- **Text** · `p`, `span`, `br`, `hr`, `blockquote`, `q`, `cite`, `abbr`, `time`, `data`, `bdi`, `bdo`
+- **Emphasis and edits** · `b`, `i`, `u`, `s`, `strike`, `strong`, `small`, `em`, `sub`, `sup`, `mark`, `del`, `ins`
+- **Code** · `code`, `kbd`, `pre`, `samp`, `var`
+- **Lists** · `ol`, `ul`, `li`, `menu`, `dl`, `dt`, `dd`, `dfn`
+- **Forms** · `form`, `fieldset`, `legend`, `label`, `input`, `textarea`, `button`, `select`, `optgroup`, `option`, `output`, `meter`, `progress`
+- **Interaction** · `a`, `dialog`, `details`, `summary`
+- **Media** · `figure`, `figcaption`, `img`, `svg`
+- **Tables** · `table`, `caption`, `thead`, `tbody`, `tfoot`, `tr`, `th`, `td`
 
-## 4. Built-in `IconRegistry` Names (Zero-Asset Glyphs)
-`check`, `x`, `close`, `chevron-down`, `chevron-up`, `chevron-left`, `chevron-right`, `chevrons-up-down`, `arrow-left`, `arrow-right`, `arrow-up`, `arrow-down`, `plus`, `minus`, `search`, `menu`, `more-horizontal`, `more-vertical`, `circle`, `dot`, `info`, `alert-circle`, `alert-triangle`, `star`, `heart`, `calendar`, `clock`, `settings`, `user`, `sun`, `moon`, `panel`, `sidebar`, `loader`, `spinner`, `copy`, `trash`, `edit`.
+Hula recognizes `bdi` and `bdo` as inline elements. Verify mixed-direction labels in Studio before relying on browser-style bidirectional text behavior.
 
-## 5. Known Web Features Intentionally Excluded (Avoid in AI Codegen)
-- `backdrop-filter` / blur shaders, CSS `filter`, `clip-path`, `mask-image`, multi-stop `linear-gradient` backgrounds, complex `grid-template-areas`, `float`, `position: fixed` outside popovers/dialogs/toasts, arbitrary external `https://` `<img src>` URLs (use `rbxassetid://...` or `IconRegistry.registerAsset`).
+## Supported CSS
+
+### Units and functions
+
+- **Lengths** · `px`, `rem`, `em`, `%`, `vw`, `vh`, `dvw`, `dvh`, `vmin`, `vmax` and `fr` for grid tracks
+- **Angles and time** · `deg`, `turn`, `rad`, `ms`, `s`
+- **Values** · `var(--token, fallback)`, `calc()`, `repeat(N, 1fr)`, `minmax()`, `anchor()`, `anchor-size()`
+- **Color** · `linear-gradient()`, `oklch()`, `oklch(from ... l c h / alpha)`, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `color-mix()`
+
+### Layout
+
+- `display` supports `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid` and `none`.
+- `position` supports `static`, `relative`, `absolute`, `sticky` and [limited fixed positioning](#known-limits).
+- Use `flex`, `flex-*`, `order`, `justify-content`, `align-items`, `align-self`, `place-items`, `place-content`, `gap`, `row-gap` and `column-gap` for alignment and spacing.
+- `grid-template-columns` reads fractional weights from the maximum in `minmax()`. The current source limits expansion to 1,024 tracks, including `repeat()`.
+- Size boxes with `width`, `height`, `min-*`, `max-*` and `aspect-ratio`.
+- Position boxes with `top`, `right`, `bottom`, `left`, `margin*`, `padding*`, `inset*`, `overflow*` and `z-index`. Use `margin: 0 auto` to center or `margin-left: auto` to push an item right.
+
+### Typography
+
+See [Typography in Hula](TYPOGRAPHY.md) for a type scale, a wrapping example and a single-line label.
+
+- **Font** · `font` shorthand, `font-family`, `font-size`, `font-weight`, `font-style` and `line-height`. Families include Inter, Gotham, BuilderSans and monospace.
+- **Text** · `text-align`, `text-transform`, `text-decoration`, `text-decoration-line`, `text-overflow: ellipsis` and `white-space`
+- **Lists** · `list-style` and `list-style-type`
+
+### Color and effects
+
+- `background`, `background-color` and `linear-gradient()` use native fills and `UIGradient`.
+- `color`, `accent-color`, `opacity` and `visibility` control appearance.
+- `border*`, uniform or per-corner `border-radius`, `outline*` and `box-shadow` support focus rings, nine-slice shadows and `inset` highlights.
+- `object-fit` accepts `cover`, `contain` and `fill`.
+
+### Motion and interaction
+
+- **Input** · `cursor`, `pointer-events`
+- **Transforms** · `transform` with `translate`, `scale` and `rotate`, or the individual properties
+- **Motion and placement** · `transition*`, `animation*`, `@keyframes`, `@starting-style`, `position-area`
+
+### Selectors
+
+- **Elements** · tag, `.class`, `#id`, `[attr]`, `[attr=val]`
+- **State** · `:hover`, `:active`, `:focus`, `:focus-visible`, `:disabled`, `:checked`, `:open`, `:popover-open`, `:invalid`, `:user-invalid`
+- **Structure** · `:empty`, `:first-child`, `:last-child`, `:not()`, `:is()`, `:where()`, `:has()`
+- **Pseudo-elements** · `::before`, `::after`, `::placeholder`, `::backdrop` and the `content` property for generated text
+- **Rules** · `@layer`, `@media` and CSS nesting with `&`
+
+## Interactive attributes
+
+- **Actions** · `popover`, `popovertarget`, `popovertargetaction`, `command`, `commandfor`, `closedby`
+- **Roles and state** · `role`, `aria-selected`, `aria-expanded`, `aria-checked`, `aria-current`, `aria-disabled`, `aria-invalid`, `aria-controls`
+- **Appearance** · `data-variant`, `data-size`, `data-state`, `data-align`, `data-side`, `data-orientation`, `data-position`
+- **Behavior** · `data-context-menu`, `data-tooltip-trigger`, `data-action`, `data-highlighted`, `data-selected`
+
+## Built-in icons
+
+These `IconRegistry` names use built-in glyphs and require no asset IDs.
+
+- **Actions** · `check`, `x`, `close`, `plus`, `minus`, `search`, `menu`, `more-horizontal`, `more-vertical`, `copy`, `trash`, `edit`
+- **Direction** · `chevron-down`, `chevron-up`, `chevron-left`, `chevron-right`, `chevrons-up-down`, `arrow-left`, `arrow-right`, `arrow-up`, `arrow-down`
+- **Status** · `circle`, `dot`, `info`, `alert-circle`, `alert-triangle`, `loader`, `spinner`
+- **Interface** · `star`, `heart`, `calendar`, `clock`, `settings`, `user`, `sun`, `moon`, `panel`, `sidebar`
+
+## Known limits
+
+- Avoid `backdrop-filter`, blur shaders, CSS `filter`, `clip-path`, `mask-image` and multi-stop gradients.
+- Avoid `float` and complex `grid-template-areas`. Reserve `position: fixed` for popovers, dialogs and toasts.
+- For images, use `rbxassetid://...` or `IconRegistry.registerAsset`. Arbitrary external HTTPS image URLs are outside the supported subset.

@@ -9,12 +9,14 @@ import {
 	alignment,
 	automatic,
 	colorOf,
-	fontOf,
 	length,
 	LINE_ALIGN,
 	prop,
 	px,
+	selectGlyphProps,
+	selectTextProps,
 	textAlignment,
+	textPaint,
 	textProps,
 	type ParentInfo,
 } from "../../layout/layout";
@@ -195,7 +197,7 @@ export function buildTextBoxInner(input: {
 		onBlur,
 		onChange,
 	} = input;
-	const [textColor, textAlpha] = colorOf(c, "color") ?? [new Color3(), 1];
+	const paint = textPaint(c, opacity);
 	const phColor = doc.engine.mayHavePlaceholder(el)
 		? colorOf(doc.engine.compute({ ...el, pseudo: "placeholder" }, c), "color")?.[0]
 		: undefined;
@@ -211,11 +213,9 @@ export function buildTextBoxInner(input: {
 			ClipsDescendants={true}
 			Text={value ?? ""}
 			PlaceholderText={placeholder ?? ""}
-			PlaceholderColor3={phColor ?? textColor.Lerp(background?.[0] ?? new Color3(1, 1, 1), 0.45)}
-			TextColor3={textColor}
-			TextTransparency={1 - textAlpha * opacity}
-			TextSize={c.fontSize}
-			FontFace={fontOf(c, doc)}
+			PlaceholderColor3={phColor ?? paint.TextColor3.Lerp(background?.[0] ?? new Color3(1, 1, 1), 0.45)}
+			{...textProps(c, doc)}
+			{...paint}
 			TextXAlignment={textAlignment(c, display)}
 			TextYAlignment={tag === "textarea" ? Enum.TextYAlignment.Top : Enum.TextYAlignment.Center}
 			TextWrapped={tag === "textarea"}
@@ -362,9 +362,8 @@ export function buildSelectContent(input: {
 	label: string;
 }): React.Element {
 	const { c, doc, autoX, autoY, opacity, label } = input;
-	const [textColor, textAlpha] = colorOf(c, "color") ?? [new Color3(), 1];
+	const text = selectTextProps(c, doc, opacity);
 	const chevron = doc.icons.resolve("chevron-down");
-	const iconAlpha = 1 - textAlpha * opacity;
 	return (
 		<frame
 			key="select-content"
@@ -389,10 +388,7 @@ export function buildSelectContent(input: {
 				BackgroundTransparency={1}
 				BorderSizePixel={0}
 				Text={label}
-				TextXAlignment={Enum.TextXAlignment.Left}
-				TextYAlignment={Enum.TextYAlignment.Center}
-				TextTruncate={Enum.TextTruncate.AtEnd}
-				{...textProps(c, doc, opacity)}
+				{...text}
 			/>
 			{chevron?.kind === "image" ? (
 				<imagelabel
@@ -402,8 +398,8 @@ export function buildSelectContent(input: {
 					BackgroundTransparency={1}
 					BorderSizePixel={0}
 					Image={chevron.value}
-					ImageColor3={textColor}
-					ImageTransparency={iconAlpha}
+					ImageColor3={text.TextColor3}
+					ImageTransparency={text.TextTransparency}
 					ScaleType={Enum.ScaleType.Fit}
 				/>
 			) : (
@@ -414,12 +410,7 @@ export function buildSelectContent(input: {
 					BackgroundTransparency={1}
 					BorderSizePixel={0}
 					Text={chevron?.value ?? "▼"}
-					FontFace={fontOf(c, doc)}
-					TextSize={math.max(c.fontSize - 2, 10)}
-					TextColor3={textColor}
-					TextTransparency={iconAlpha}
-					TextXAlignment={Enum.TextXAlignment.Right}
-					TextYAlignment={Enum.TextYAlignment.Center}
+					{...selectGlyphProps(text, 2)}
 				/>
 			)}
 		</frame>
@@ -459,7 +450,6 @@ export function buildSelectPopup(input: {
 		setOwnValue,
 		onChange,
 	} = input;
-	const [textColor] = colorOf(c, "color") ?? [new Color3()];
 	return (
 		<SelectPopup
 			overlay={overlay}
@@ -468,9 +458,7 @@ export function buildSelectPopup(input: {
 			options={options}
 			value={selectedValue}
 			style={{
-				font: fontOf(c, doc),
-				textSize: c.fontSize,
-				text: textColor,
+				text: selectTextProps(c, doc, 1),
 				background: background !== undefined && background[1] > 0 ? background[0] : new Color3(1, 1, 1),
 				border: strokeColor?.[0] ?? Color3.fromRGB(118, 118, 118),
 				accent,

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -9,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createProject } from "./scaffold/project.mjs";
 import { startDev } from "./dev/server.mjs";
+import { devStatus, ownDev, stopDev } from "./dev/session.mjs";
 import { openPreview, previewOptions } from "./studio/bridge/preview.mjs";
 import { isolatedModule, requestReload } from "./studio/bridge/reload.mjs";
 import { openPresence, updateCursor } from "./studio/bridge/presence.mjs";
@@ -304,6 +306,143 @@ test("status and doctor preserve unowned preview signals until explicit cleanup"
 	}
 	assert.equal(stop("--stale").status, 0);
 	assert.ok(!existsSync(signal));
+});
+
+function exitedWriter(opts) {
+	const child = spawnSync(process.execPath, ["-e", ""], { ...opts, timeout: 2000, encoding: "utf8" });
+	assert.equal(child.status, 0, child.stderr);
+	return child.pid;
+}
+
+function writerMarker(lock, pid) {
+	const marker = join(lock, pid + "." + randomUUID());
+	writeFileSync(marker, "");
+	return marker;
+}
+
+function interruptedWrite(path, pid) {
+	const lock = path + ".lock";
+	mkdirSync(lock);
+	const marker = writerMarker(lock, pid);
+	const partial = join(lock, "next");
+	writeFileSync(partial, "partial");
+	return { lock, marker, partial };
+}
+
+test("stale cleanup removes a dead writer's partial file and preserves saved evidence", async t => {
+	const { dir, cache, opts } = devApp(t);
+	const evidence = join(cache, "evidence");
+	mkdirSync(evidence, { recursive: true });
+	const saved = [
+		[join(evidence, "current.png"), Buffer.from([137, 80, 78, 71])],
+		[join(evidence, "previous.json"), Buffer.from('{"image":false}')],
+		[join(cache, "reload.txt.backup"), Buffer.from("keep")],
+		[join(cache, "notes." + randomUUID()), Buffer.from("unrelated")],
+	];
+	for (const [file, contents] of saved) writeFileSync(file, contents);
+	assert.equal(devStatus(dir).state, "stopped");
+	const { lock, partial } = interruptedWrite(join(cache, "diagnostics.txt"), exitedWriter(opts));
+	assert.equal(devStatus(dir).state, "unowned preview files");
+	await assert.rejects(stopDev(dir), /--stale/);
+	assert.equal(readFileSync(partial, "utf8"), "partial");
+	await stopDev(dir, true);
+	assert.ok(!existsSync(lock));
+	for (const [file, contents] of saved) assert.deepEqual(readFileSync(file), contents);
+	assert.equal(devStatus(dir).state, "stopped");
+});
+
+test("stale cleanup refuses an active dev session even with an empty legacy writer lock", async t => {
+	const { dir, cache } = devApp(t);
+	const release = ownDev(dir, () => assert.fail("stale cleanup requested shutdown"));
+	const lock = join(cache, "agent-request.txt.lock");
+	const signal = join(cache, "agent-request.txt");
+	try {
+		release.setPort(8123);
+		writeFileSync(signal, "{}");
+		mkdirSync(lock);
+		await assert.rejects(stopDev(dir, true), /active/);
+		assert.equal(devStatus(dir).state, "running");
+		assert.equal(devStatus(dir).port, 8123);
+		assert.deepEqual(readdirSync(lock), []);
+		assert.equal(readFileSync(signal, "utf8"), "{}");
+	} finally {
+		release();
+	}
+	await stopDev(dir, true);
+	assert.deepEqual(readdirSync(cache), []);
+});
+
+test("stale cleanup protects a live writer and refuses unknown files after a crash", async t => {
+	const { dir, cache, opts } = devApp(t);
+	mkdirSync(cache, { recursive: true });
+	const signal = join(cache, "agent-request.txt");
+	writeFileSync(signal, "{}");
+	const { lock, marker, partial } = interruptedWrite(signal, process.pid);
+	await assert.rejects(stopDev(dir, true));
+	assert.equal(readFileSync(marker, "utf8"), "");
+	assert.equal(readFileSync(partial, "utf8"), "partial");
+	assert.equal(readFileSync(signal, "utf8"), "{}");
+	rmSync(marker);
+	writerMarker(lock, exitedWriter(opts));
+	const unknown = join(lock, "keep");
+	writeFileSync(unknown, "keep");
+	await assert.rejects(stopDev(dir, true));
+	assert.equal(readFileSync(unknown, "utf8"), "keep");
+	assert.equal(readFileSync(partial, "utf8"), "partial");
+	assert.equal(readFileSync(signal, "utf8"), "{}");
+	assert.ok(!existsSync(join(cache, "dev.lock")));
+	rmSync(unknown);
+	await stopDev(dir, true);
+	assert.deepEqual(readdirSync(cache), []);
+});
+
+test("reload recovers a dead writer and replaces the revision", t => {
+	const { dir, cache, opts } = devApp(t);
+	mkdirSync(cache, { recursive: true });
+	const file = join(cache, "reload.txt");
+	writeFileSync(file, "full:previous");
+	const { lock } = interruptedWrite(file, exitedWriter(opts));
+	requestReload(dir, ["client"]);
+	assert.match(readFileSync(file, "utf8"), /^client:/);
+	assert.ok(!existsSync(lock));
+});
+
+test("failed signal writes leave no partial files and preserve the last published value", async t => {
+	const { openSignal, signals, updateSignal } = await import("./dev/session-files.mjs");
+	const { dir, cache } = devApp(t);
+	// Invalid file data makes the write fail after the file has been opened.
+	const invalid = { code: "ERR_INVALID_ARG_TYPE" };
+	assert.throws(() => openSignal(dir, signals.reload, null), invalid);
+	assert.deepEqual(readdirSync(cache), []);
+	const revision = openSignal(dir, signals.reload, "full:previous");
+	t.after(revision.stop);
+	assert.throws(() => updateSignal(dir, signals.reload, () => null), invalid);
+	assert.deepEqual(readdirSync(cache), ["reload.txt"]);
+	assert.equal(readFileSync(revision.path, "utf8"), "full:previous");
+	requestReload(dir, ["client"]);
+	assert.match(readFileSync(revision.path, "utf8"), /^client:/);
+});
+
+test("cursor update releases its writer after invalid JSON and leaves a busy writer alone", t => {
+	const { dir, cache } = devApp(t);
+	const feed = openPresence(dir, dir, true);
+	t.after(feed.stop);
+	const update = () => updateCursor(dir, ["Lead", "card"], 1000);
+	writeFileSync(feed.path, "[");
+	assert.throws(update);
+	assert.equal(readFileSync(feed.path, "utf8"), "[");
+	assert.deepEqual(readdirSync(cache), ["agents.txt"]);
+	writeFileSync(feed.path, "[]");
+	const lock = feed.path + ".lock";
+	mkdirSync(lock);
+	assert.throws(update, /busy/);
+	assert.deepEqual(readdirSync(lock), []);
+	assert.equal(readFileSync(feed.path, "utf8"), "[]");
+	rmSync(lock, { recursive: true });
+	update();
+	assert.equal(JSON.parse(readFileSync(feed.path, "utf8"))[0].target, "card");
+	feed.stop();
+	assert.deepEqual(readdirSync(cache), []);
 });
 
 test("bun run stop clears only confirmed legacy files, preserves evidence and refuses unsafe paths", (t) => {

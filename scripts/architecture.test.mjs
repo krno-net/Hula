@@ -38,6 +38,25 @@ test("production imports cannot reach tests or bypass package entry points", () 
 	assert.match(check({ "core/package.json": '{"dependencies":{"@hula/cloud":"*"}}' }).join(), /package boundary/);
 });
 
+test("service lookups are resolved by binding, not spelling", () => {
+	const layout = (text) => check({ "core/src/layout/testValues.ts": text });
+	assert.deepEqual(layout("export const read = (o: {workspace: number}) => o.workspace;"), []);
+	assert.deepEqual(layout("export function size(game: number) { return game; }"), []);
+	assert.match(layout("export const input = { workspace };").join(), /service data/);
+	assert.match(layout("export const read = () => game.GetService('Players');").join(), /service data/);
+});
+
+test("a CLI binary is not a module entry point and package imports need a declaration", () => {
+	const files = {
+		"cli/api.mjs": "",
+		"cloud/package.json": '{"dependencies":{"example":"1"}}',
+	};
+	const cloud = (text) => check({ ...files, "cloud/src/run.ts": text });
+	assert.deepEqual(cloud('import "node:fs"; import "example/lib"; import "../../cli/api.mjs";'), []);
+	assert.match(cloud('import "hula";').join(), /unresolved import/);
+	assert.match(cloud('import "unlisted-package";').join(), /undeclared dependency/);
+});
+
 test("runtime cycles, missing docs and missing CLI files fail independently", () => {
 	const files = { "cli/a.mjs": 'import "./b.mjs"', "cli/b.mjs": 'export * from "./a.mjs"' };
 	assert.match(check(files).join(), /Import cycle/);

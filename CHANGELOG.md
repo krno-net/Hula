@@ -4,6 +4,27 @@ All notable changes to Hula are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+## [0.5.2] - 2026-12-22
+
+### Typography and Studio reliability
+
+[Upgrade the CLI and core](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) and replace the local Studio plugin.
+
+### Documentation
+
+- Added a [typography guide](docs/TYPOGRAPHY.md) with a type scale, native text limits and Studio checks. Updated the [documentation index](docs/README.md) and package guides.
+
+### Runtime and tooling
+
+- Unified font sizing and line height across labels, fields and select menus. Text beside another element can now shrink and show an ellipsis in a constrained row.
+- Shared the preview file writer across cursors, agent requests, reloads and compiler diagnostics. The CLI can recover interrupted writes without clearing saved evidence.
+- Kept the last two Studio layouts and their optional screenshots together. `agent verify` now reports a changed baseline if another capture finishes first.
+- Fixed unequal grid column weights in `minmax()` and repeated track lists. A template can expand to at most 1,024 columns.
+- Unified Studio command validation across the CLI and MCP. The plugin build now checks the Rojo module map.
+- Fixed stale layout warnings, fractional text wrapping and premature position notifications in the emulator. Tests, the demo and Cloud now share a service registry and explicitly start and dispose each host session.
+
 ## [0.5.1] - 2026-12-22
 
 ### Architecture and Studio checks
@@ -24,7 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added restart, status, doctor, optional port selection and a local Studio plugin check and update.
 - Agents can verify a saved layout, audit multiple device sizes and record and replay bounded test actions.
 - Fixed stuck mouse drags in Studio Preview when the release arrives on a different input object or the pointer leaves the dock.
-- Added `bun run stop` to new projects and the starter. The CLI can stop a project's dev server from another terminal and recover [stale preview files](docs/STUDIO_PREVIEW.md#stop-and-restart).
+- Added `bun run stop` to new projects and the starter. The CLI can stop a project’s dev server from another terminal and recover [stale preview files](docs/STUDIO_PREVIEW.md#stop-and-restart).
 
 ## [0.4.0] - 2026-12-22
 
@@ -47,7 +68,7 @@ Upgrade the CLI and core together and replace the local Studio plugin. [Follow t
 
 ### Added
 
-- [Studio preview](docs/STUDIO_PREVIEW.md) runs an app's client component in a Studio dock using stock Rojo and ModuleScripts. Set `studioPreview` in `hula.json` and build the plugin with `hula studio-plugin`.
+- [Studio preview](docs/STUDIO_PREVIEW.md) runs an app’s client component in a Studio dock using stock Rojo and ModuleScripts. Set `studioPreview` in `hula.json` and build the plugin with `hula studio-plugin`.
 - `hula cursor` highlights an element during preview. The optional local Hula Cloud relay also accepts explicit agent selections.
 
 ### Changed

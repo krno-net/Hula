@@ -1,128 +1,51 @@
-// Studio-free Headless Full-App Integration & Stress Test Suite.
-// Mounts the REAL @hula/core (<HulaProvider> + element.tsx), ALL 57 real CSS stylesheets,
-// the REAL examples/starter/src/client/site/Components.tsx (all 50 shadcn components),
-// and the REAL examples/starter/src/client/site/StressTest.tsx (120-button hover grid + 24 churn cards).
-
-import { afterEach, beforeAll, describe, expect, test, mock } from "bun:test";
+// Mount the starter component gallery and stress demo with their real stylesheets.
+import { beforeAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
 	Enum,
 	Folder,
 	Frame,
 	GuiObject,
-	GuiService,
 	Instance,
-	Lighting,
-	Players,
-	RBXScriptSignal,
-	ReplicatedStorage,
-	RunService,
 	ScreenGui,
 	ScrollingFrame,
-	StarterGui,
 	StringValue,
 	TextBox,
 	TextButton,
-	TextLabel,
-	TweenService,
 	UIPadding,
 	UIScale,
 	UserInputService,
 	Vector2,
-	Workspace,
 	advanceTasks,
 	game,
 	resetRobloxRuntime,
 	auditRobloxTree,
 	solveRobloxTree,
 	ReactMock,
-	ReactRobloxMock,
 	act,
 	createRoot,
-	flush,
 	renderStats,
 	resetRenderStats,
 	type HostInstance,
-	type ReactRoot,
 	exportSnapshotHtml,
 	type SnapshotInstance,
 } from "../../../emulator/index";
+import {
+	ROOT_DIR, collectInstances, coreModule, findAllText, findButtonByText, findGuiByTextSubstring, useCore,
+} from "./host-setup";
 
-const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const STYLES_DIR = path.join(ROOT_DIR, "examples/starter/src/shared/styles");
 const OUT_DIR = path.join(ROOT_DIR, "packages/core/tests/out");
 
-const SERVICES_MOCK = {
-	UserInputService,
-	TweenService,
-	RunService,
-	GuiService,
-	Players,
-	ReplicatedStorage,
-	StarterGui,
-	Lighting,
-	Workspace,
-};
-
-// 2. Register Bun plugin for:
-//    a) Classic JSX pragmas (React.createElement for packages/core, Hula.createElement for examples/starter)
-//    b) Cross-package module resolution for @rbxts/react, @rbxts/react-roblox, @rbxts/services, and @hula/core
-Bun.plugin({
-	name: "hula-headless-emulator",
-	setup(build) {
-		build.onResolve({ filter: /^@hula\/core$/ }, () => ({
-			path: path.join(ROOT_DIR, "packages/core/src/index.ts"),
-		}));
-		build.onLoad({ filter: /@rbxts[+/]react-roblox/ }, () => ({
-			exports: ReactRobloxMock as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /@rbxts[+/]react[^-]/ }, () => ({
-			exports: ReactMock as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /@rbxts[+/]services/ }, () => ({
-			exports: SERVICES_MOCK,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /\.tsx$/ }, async (args) => {
-			const src = await Bun.file(args.path).text();
-			if (args.path.includes("/examples/starter/")) {
-				return {
-					contents: `/** @jsxRuntime classic */\n/** @jsx Hula.createElement */\n/** @jsxFrag Hula.Fragment */\n${src}`,
-					loader: "tsx",
-				};
-			}
-			if (args.path.includes("/packages/core/src/")) {
-				return {
-					contents: `/** @jsxRuntime classic */\n/** @jsx React.createElement */\n/** @jsxFrag React.Fragment */\n${src}`,
-					loader: "tsx",
-				};
-			}
-			return undefined;
-		});
-	},
-});
-
-mock.module("@rbxts/react", () => ReactMock);
-mock.module("@rbxts/react-roblox", () => ReactRobloxMock);
-mock.module("@rbxts/services", () => SERVICES_MOCK);
-
-// Dynamically loaded modules (after plugin is registered)
-let coreModule: typeof import("../../src/index");
 let ComponentsMod: { Components: unknown };
 let StressTestMod: { StressTest: unknown };
 
+useCore();
 beforeAll(async () => {
-	coreModule = await import("../../src/index");
-	mock.module("@hula/core", () => coreModule);
 	ComponentsMod = await import("../../../../examples/starter/src/client/site/Components.tsx");
 	StressTestMod = await import("../../../../examples/starter/src/client/site/StressTest.tsx");
 });
-
-// ---- Helpers ----
 
 function loadStylesFolder(dir: string, folderName = "styles"): { folder: Folder; count: number } {
 	const folder = new Folder(folderName);
@@ -146,31 +69,6 @@ function loadStylesFolder(dir: string, folderName = "styles"): { folder: Folder;
 	return { folder, count };
 }
 
-function collectInstances<T extends Instance>(root: Instance, pred: (inst: Instance) => inst is T): T[] {
-	const out: T[] = [];
-	const walk = (node: Instance) => {
-		if (pred(node)) out.push(node);
-		for (const ch of node.Children) walk(ch);
-	};
-	walk(root);
-	return out;
-}
-
-function findAllText(node: Instance): string {
-	const parts: string[] = [];
-	const walk = (n: Instance) => {
-		if (n instanceof TextLabel && n.Text) parts.push(n.Text);
-		for (const ch of n.Children) walk(ch);
-	};
-	walk(node);
-	return parts.join(" ").trim();
-}
-
-function findButtonByText(root: Instance, exactText: string): TextButton | undefined {
-	const buttons = collectInstances(root, (n): n is TextButton => n instanceof TextButton);
-	return buttons.find((b) => b.Text.trim() === exactText || findAllText(b) === exactText);
-}
-
 function findFirstByName(root: Instance, name: string): Instance | undefined {
 	if (root.Name === name) return root;
 	for (const ch of root.Children) {
@@ -178,11 +76,6 @@ function findFirstByName(root: Instance, name: string): Instance | undefined {
 		if (hit) return hit;
 	}
 	return undefined;
-}
-
-function findGuiByTextSubstring(root: Instance, substr: string): TextLabel | undefined {
-	const labels = collectInstances(root, (n): n is TextLabel => n instanceof TextLabel);
-	return labels.find((l) => l.Text.includes(substr));
 }
 
 function isEffectivelyVisible(node: Instance): boolean {
@@ -223,30 +116,13 @@ function mountApp(component: unknown, viewportW = 2560, viewportH = 1440) {
 	});
 	solveRobloxTree(screenGui, viewportW, viewportH, 6);
 
-	return { root, screenGui, stylesFolder, sheetCount };
+	return { screenGui, sheetCount };
 }
-
-let activeRoot: ReactRoot | undefined;
-
-afterEach(() => {
-	if (activeRoot) {
-		act(() => {
-			activeRoot!.unmount();
-		});
-		activeRoot = undefined;
-	}
-	resetRobloxRuntime();
-});
-
-// ============================================================================
-// Suite 1: All 50 shadcn Components Mount, Layout, Invariant Audit & Snapshot
-// ============================================================================
 
 describe("Headless Full-App Integration: Components (50 shadcn components)", () => {
 	test("mounts all 50 shadcn components at 2560x1440 (1.33x auto-scale), passes all layout/GUI invariants with 0 errors, and exports HTML snapshot", () => {
 		const t0 = performance.now();
-		const { root, screenGui, sheetCount } = mountApp(ComponentsMod.Components, 2560, 1440);
-		activeRoot = root;
+		const { screenGui, sheetCount } = mountApp(ComponentsMod.Components, 2560, 1440);
 		const mountMs = performance.now() - t0;
 
 		expect(sheetCount).toBeGreaterThanOrEqual(50);
@@ -282,8 +158,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 	});
 
 	test("Hover & CursorManager: MouseEnter on .btn sets PointingHand, MouseLeave clears MouseIcon", () => {
-		const { root, screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
 
 		const btn = findButtonByText(screenGui, "Delete account") ?? findButtonByText(screenGui, "Default");
 		expect(btn).toBeDefined();
@@ -301,8 +176,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 	});
 
 	test("Switch & Radio pseudos: .switch mounts ::after thumb in AbsoluteLayer and clicking toggles it; .radio toggles group", () => {
-		const { root, screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
 
 		// Locate the "Airplane mode" switch via its sibling label
 		const airplaneLabel = findGuiByTextSubstring(screenGui, "Airplane mode");
@@ -365,8 +239,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 	});
 
 	test("Dialog & AlertDialog: clicking trigger mounts modal in overlay with content-sized height (< 600px, not 100% viewport)", () => {
-		const { root, screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
 
 		const overlay = findFirstByName(screenGui, "overlay") as Frame | undefined;
 		expect(overlay).toBeDefined();
@@ -442,8 +315,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 	});
 
 	test("Tabs & Accordion: clicking tab trigger switches panels; clicking accordion summary toggles open", () => {
-		const { root, screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
 
 		// Tabs: Hula unmounts display:none / hidden panels
 		expect(findGuiByTextSubstring(screenGui, "Make changes to your account here.")).toBeDefined();
@@ -487,8 +359,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 	});
 
 	test("Inputs & Textareas: mount TextBox inside padded Frame shell with 0 UIPadding on TextBox", () => {
-		const { root, screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
 
 		const textBoxes = collectInstances(screenGui, (n): n is TextBox => n instanceof TextBox);
 		expect(textBoxes.length).toBeGreaterThanOrEqual(5);
@@ -512,8 +383,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 	});
 
 	test("ScrollManager isolation & Ctrl+Wheel zoom: inner ScrollingFrame disables outer; LeftControl disables all & zooms UIScale", () => {
-		const { root, screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
 
 		const scrollers = collectInstances(screenGui, (n): n is ScrollingFrame => n instanceof ScrollingFrame);
 		expect(scrollers.length).toBeGreaterThanOrEqual(2);
@@ -583,8 +453,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 	});
 
 	test("Studio-reported regressions: Modal=true, Table Invoice header, Sheet non-CanvasGroup, Slider Active, NavMenu hover, Dropdown HorizontalFlex.Fill, DatePicker resize", () => {
-		const { root, screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(ComponentsMod.Components, 2560, 1440);
 
 		// 1. Table header "Invoice" must exist and have non-zero width (flex: 1 wrapper must not collapse)
 		const invoiceHeader = findGuiByTextSubstring(screenGui, "Invoice");
@@ -712,15 +581,10 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 	});
 });
 
-// ============================================================================
-// Suite 2: StressTest (120-Button Hover Grid + 24 Churn Cards) Perf & Audit
-// ============================================================================
-
 describe("Headless Full-App Integration: StressTest (120 buttons + 24 churn cards)", () => {
 	test("mounts StressTest, exports HTML snapshot, and audits Roblox GUI invariants", () => {
 		const t0 = performance.now();
-		const { root, screenGui } = mountApp(StressTestMod.StressTest, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(StressTestMod.StressTest, 2560, 1440);
 		const mountMs = performance.now() - t0;
 
 		const report = auditRobloxTree(screenGui);
@@ -744,8 +608,7 @@ describe("Headless Full-App Integration: StressTest (120 buttons + 24 churn card
 	});
 
 	test("Hover memoization & 60 FPS budget: sweeps 20 buttons in 120-button HoverGrid", () => {
-		const { root, screenGui } = mountApp(StressTestMod.StressTest, 2560, 1440);
-		activeRoot = root;
+		const { screenGui } = mountApp(StressTestMod.StressTest, 2560, 1440);
 
 		// Find the 120 buttons in HoverGrid ("Item 1" .. "Item 120")
 		const gridButtons = collectInstances(screenGui, (n): n is TextButton => n instanceof TextButton).filter((b) =>
@@ -783,340 +646,4 @@ describe("Headless Full-App Integration: StressTest (120 buttons + 24 churn card
 		// Wall-clock time per hover toggle must be well under 16.6ms (60 FPS budget)
 		expect(msPerToggle).toBeLessThan(16.6);
 	});
-
-	test("Live Browser (parseHtml + resolveUrl + HtmlView): parses HTML5, resolves links, renders live HTML+CSS into Roblox GUI, and navigates on click", () => {
-		const sampleHtml = `<!DOCTYPE html>
-		<html lang="en">
-		<head>
-			<title>gitby.dev &mdash; Fast Git Hosting</title>
-			<link rel="stylesheet" href="/assets/app.css" />
-			<style>.hero { padding: 16px; background: #111; color: #fff; } .nav-link { color: #60a5fa; }</style>
-		</head>
-		<body>
-			<main class="hero">
-				<h1>Welcome to gitby.dev</h1>
-				<p>Deploy &amp; host repos cleanly.</p>
-				<a class="nav-link" href="/docs/getting-started">Read Docs</a>
-			</main>
-		</body>
-		</html>`;
-
-		const parsed = coreModule.parseHtml(sampleHtml);
-		expect(parsed.title).toBe("gitby.dev — Fast Git Hosting");
-		expect(parsed.stylesheetHrefs).toEqual(["/assets/app.css"]);
-		expect(parsed.styles.length).toBe(1);
-		expect(coreModule.resolveUrl("https://gitby.dev/blog/post", "/docs/getting-started")).toBe("https://gitby.dev/docs/getting-started");
-		expect(coreModule.resolveUrl("https://gitby.dev/blog/post", "next.html")).toBe("https://gitby.dev/blog/next.html");
-
-		let navigatedTo = "";
-		const sg = new ScreenGui();
-		sg.Name = "BrowserTest";
-		sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
-		const root = createRoot(sg);
-		activeRoot = root;
-		act(() => {
-			root.render(
-				ReactMock.createElement(coreModule.HtmlView, {
-					html: sampleHtml,
-					baseUrl: "https://gitby.dev",
-					className: "dark",
-					onNavigate: (url: string) => {
-						navigatedTo = url;
-					},
-				}),
-			);
-		});
-		solveRobloxTree(sg, 1280, 720, 4);
-
-		const heading = findGuiByTextSubstring(sg, "Welcome to gitby.dev");
-		expect(heading).toBeDefined();
-		const linkBtn = findGuiByTextSubstring(sg, "Read Docs") as TextButton | undefined;
-		expect(linkBtn).toBeDefined();
-		expect(linkBtn instanceof TextButton).toBe(true);
-		act(() => {
-			linkBtn!.Activated.Fire();
-		});
-		expect(navigatedTo).toBe("https://gitby.dev/docs/getting-started");
-
-		// FrogFind / DuckDuckGo Lite emulation: <center>, <font>, <body bgcolor>, <form method="get">, hidden inputs, submit button, CSS font/place-items shorthands
-		const frogHtml = `<html>
-		<head><style>.box { font: bold 18px/1.4 monospace; place-items: center; margin: 0 auto; }</style></head>
-		<body bgcolor="#ffffff" text="#000000">
-			<center>
-				<font color="#008000" size="6"><b>FrogFind!</b></font>
-				<form action="/" method="get">
-					<input type="hidden" name="kl" value="us-en" />
-					<input type="text" name="q" size="30" value="roblox" />
-					<input type="submit" value="Ribbbit!" />
-				</form>
-			</center>
-		</body></html>`;
-
-		let submittedUrl = "";
-		const sg2 = new ScreenGui();
-		sg2.Name = "FrogFindTest";
-		sg2.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
-		const root2 = createRoot(sg2);
-		activeRoot = root2;
-		act(() => {
-			root2.render(
-				ReactMock.createElement(coreModule.HtmlView, {
-					html: frogHtml,
-					baseUrl: "http://frogfind.com/",
-					onNavigate: (url: string) => {
-						submittedUrl = url;
-					},
-				}),
-			);
-		});
-		solveRobloxTree(sg2, 1280, 720, 4);
-		expect(findGuiByTextSubstring(sg2, "FrogFind!")).toBeDefined();
-		const submitBtn = findButtonByText(sg2, "Ribbbit!");
-		expect(submitBtn).toBeDefined();
-		act(() => {
-			submitBtn!.Activated.Fire();
-		});
-		expect(submittedUrl).toContain("http://frogfind.com/?");
-		expect(submittedUrl).toContain("q=roblox");
-		expect(submittedUrl).toContain("kl=us-en");
-	});
-
-	test("Dock input follows a fast slider drag, ignores gameplay events and detaches on release", () => {
-		const began = new RBXScriptSignal();
-		const changed = new RBXScriptSignal();
-		const ended = new RBXScriptSignal();
-		const box = new TextBox("Search");
-		const source = {
-			began, changed, ended, focused: () => box, mouse: () => new Vector2(17, 25),
-			held: (key: unknown) => key === Enum.KeyCode.LeftControl,
-		};
-		const unbind = coreModule.bindPreviewInput(source as unknown as Parameters<typeof coreModule.bindPreviewInput>[0]);
-		let doc: InstanceType<typeof coreModule.DocumentRegistry> | undefined;
-		const values: string[] = [];
-		const handle = coreModule.mount(() => coreModule.Hula.createElement("input", {
-			type: "range", id: "volume", min: 0, max: 100, style: "width: 200px; height: 24px",
-			onChange: (event: { target: { value: string } }) => values.push(event.target.value),
-		}), {
-			parent: new Folder("MockPlayerGui") as unknown as Instance,
-			onDocument: (current) => { doc = current; },
-		});
-		try {
-			expect(coreModule.getMouseLocation().X).toBe(17);
-			expect(coreModule.isCtrlDown()).toBe(true);
-			expect(coreModule.getFocusedTextBox()).toBe(box);
-			let processed = false;
-			const keyboard = coreModule.onInputBegan((_, handled) => { processed = handled; });
-			began.Fire({ KeyCode: Enum.KeyCode.K }, true);
-			expect(processed).toBe(true);
-			keyboard.Disconnect();
-			solveRobloxTree(handle.screenGui as unknown as ScreenGui, 1280, 720, 4);
-			const slider = doc!.presence.getTarget("volume") as unknown as GuiObject;
-			const pointer = (kind: unknown, fraction: number) => ({
-				UserInputType: kind, Position: { X: slider.AbsolutePosition.X + slider.AbsoluteSize.X * fraction },
-			});
-			const down = pointer(Enum.UserInputType.MouseButton1, 0.1);
-			act(() => {
-				slider.InputBegan.Fire(down as never);
-				UserInputService.InputChanged.Fire(pointer(Enum.UserInputType.MouseMovement, 0.3) as never, false);
-				changed.Fire(pointer(Enum.UserInputType.MouseMovement, 0.8), false);
-				ended.Fire(down, false);
-				changed.Fire(pointer(Enum.UserInputType.MouseMovement, 0.9), false);
-			});
-			expect(values).toEqual(["10", "80"]);
-		} finally {
-			act(() => handle.unmount());
-			unbind();
-		}
-		expect(coreModule.isCtrlDown()).toBe(false);
-	});
-
-	test("ReloadBoundary remounts just one named subtree and releases the registration", () => {
-		const { Hula, ReloadBoundary, mount } = coreModule;
-		const mounts = { hud: 0, menu: 0 };
-		let doc: InstanceType<typeof coreModule.DocumentRegistry> | undefined;
-		const Panel = ({ name }: { name: keyof typeof mounts }) => {
-			ReactMock.useEffect(() => { mounts[name]++; }, []);
-			return Hula.createElement("span", {}, name);
-		};
-		const panel = (name: keyof typeof mounts) =>
-			Hula.createElement(ReloadBoundary, { name, key: name }, Hula.createElement(Panel, { name }));
-		const handle = mount(() => Hula.createElement("div", {}, panel("hud"), panel("menu")), {
-			parent: new Folder("MockPlayerGui") as unknown as Instance,
-			onDocument: (current) => { doc = current; },
-		});
-		try {
-			expect(mounts).toEqual({ hud: 1, menu: 1 });
-			act(() => doc!.reloadParts.get("hud")!());
-			expect(mounts).toEqual({ hud: 2, menu: 1 });
-		} finally {
-			act(() => handle.unmount());
-		}
-		expect(doc!.reloadParts.has("hud")).toBe(false);
-	});
-
-	test("Host APIs: mount() + reactive updateCss() + deterministic unmount() + enableZoom=false + HULA_WEB_PARITY_SPEC", () => {
-		const hostParent = new Folder("MockPlayerGui");
-		const handle = coreModule.mount(
-			() => coreModule.Hula.createElement("div", { class: "box" }, "Live CSS"),
-			{
-				parent: hostParent as unknown as Instance,
-				name: "HostPreview",
-				css: [".box { background-color: #ff0000; color: #ffffff; padding: 8px; }"],
-				enableZoom: false,
-				scale: 1,
-			},
-		);
-
-		expect(handle.screenGui.Name).toBe("HostPreview");
-		expect(handle.screenGui.ZIndexBehavior).toBe(Enum.ZIndexBehavior.Sibling);
-		solveRobloxTree(handle.screenGui as unknown as ScreenGui, 1280, 720, 4);
-
-		const box1 = findGuiByTextSubstring(handle.screenGui as unknown as Instance, "Live CSS");
-		expect(box1).toBeDefined();
-		expect(box1!.BackgroundColor3.ToHex().toLowerCase()).toBe("ff0000");
-
-		// Reactive css prop update (no Rojo folder!): background must update live without unmounting
-		act(() => {
-			handle.updateCss([".box { background-color: #00ff00; color: #ffffff; padding: 8px; }"]);
-		});
-		solveRobloxTree(handle.screenGui as unknown as ScreenGui, 1280, 720, 4);
-		const box2 = findGuiByTextSubstring(handle.screenGui as unknown as Instance, "Live CSS");
-		expect(box2).toBeDefined();
-		expect(box2!.BackgroundColor3.ToHex().toLowerCase()).toBe("00ff00");
-
-		// Web-parity spec export sanity check
-		expect(coreModule.HULA_WEB_PARITY_SPEC.htmlTags.length).toBeGreaterThan(60);
-		expect(coreModule.HULA_WEB_PARITY_SPEC.icons.length).toBeGreaterThan(25);
-
-		// Deterministic unmount(): destroys owned ScreenGui & resets MouseIcon
-		act(() => {
-			handle.unmount();
-		});
-		expect(hostParent.Children.length).toBe(0);
-		expect(UserInputService.MouseIcon).toBe("");
-	});
-
-	test("UIScale on child nodes scales around AnchorPoint without teleporting AbsolutePosition away from pointer", () => {
-		const gui = new ScreenGui();
-		const btn = new TextButton();
-		btn.Position = UDim2.fromOffset(820, 600);
-		btn.Size = UDim2.fromOffset(60, 28);
-		btn.AnchorPoint = new Vector2(0, 0);
-		btn.Parent = gui;
-		const btnScale = new UIScale();
-		btnScale.Scale = 1.1;
-		btnScale.Parent = btn;
-
-		const handle = new Frame();
-		handle.Position = UDim2.fromOffset(400, 600);
-		handle.Size = UDim2.fromOffset(20, 20);
-		handle.AnchorPoint = new Vector2(0.5, 0.5);
-		handle.Parent = gui;
-		const handleScale = new UIScale();
-		handleScale.Scale = 1.2;
-		handleScale.Parent = handle;
-
-		solveRobloxTree(gui, 1280, 720, 2);
-
-		// AnchorPoint (0, 0): top-left stays pinned at (820, 600), size scales to 66x30.8
-		expect(btn.AbsolutePosition.X).toBeCloseTo(820, 1);
-		expect(btn.AbsolutePosition.Y).toBeCloseTo(600, 1);
-		expect(btn.AbsoluteSize.X).toBeCloseTo(66, 1);
-		expect(btn.AbsoluteSize.Y).toBeCloseTo(30.8, 1);
-
-		// AnchorPoint (0.5, 0.5): center stays pinned at (400, 600) while size grows from 20 to 24
-		expect(handle.AbsoluteSize.X).toBeCloseTo(24, 1);
-		expect(handle.AbsoluteSize.Y).toBeCloseTo(24, 1);
-		expect(handle.AbsolutePosition.X + handle.AbsoluteSize.X / 2).toBeCloseTo(400, 1);
-		expect(handle.AbsolutePosition.Y + handle.AbsoluteSize.Y / 2).toBeCloseTo(600, 1);
-	});
-
-	test("DocumentRegistry owns tooltip timers and cancels pending delays cleanly on unmount", () => {
-		const hostParent = new Folder("TooltipPlayerGui");
-		let capturedDoc: InstanceType<typeof coreModule.DocumentRegistry> | undefined;
-		let openedAfterUnmount = false;
-		const handle = coreModule.mount(
-			() =>
-				coreModule.Hula.createElement(
-					"div",
-					{},
-					coreModule.Hula.createElement("button", { "data-tooltip-trigger": "tip-1", "data-delay": "300" }, "Hover me"),
-					coreModule.Hula.createElement(
-						"div",
-						{
-							id: "tip-1",
-							popover: "auto",
-							onToggle: (e: { target: { open: boolean } }) => {
-								if (e.target.open) openedAfterUnmount = true;
-							},
-						},
-						"Tooltip text",
-					),
-				),
-			{
-				parent: hostParent as unknown as Instance,
-				name: "TooltipTest",
-				enableZoom: false,
-				scale: 1,
-				onDocument: (doc) => {
-					capturedDoc = doc;
-				},
-			},
-		);
-
-		expect(capturedDoc).toBeDefined();
-		const trigger = findGuiByTextSubstring(handle.screenGui as unknown as Instance, "Hover me");
-		expect(trigger).toBeDefined();
-
-		act(() => {
-			trigger!.MouseEnter.Fire();
-		});
-		expect((capturedDoc!.tooltips.timers as unknown as { size: () => number }).size()).toBe(1);
-
-		act(() => {
-			handle.unmount();
-		});
-		expect((capturedDoc!.tooltips.timers as unknown as { size: () => number }).size()).toBe(0);
-
-		act(() => {
-			advanceTasks(1.5);
-		});
-		expect(openedAfterUnmount).toBe(false);
-	});
-});
-
-test("DevTools reads computed styles and preserves only opted-in state across client remounts", () => {
-	const { HulaProvider, Hula, usePreviewState } = coreModule;
-	const store = new Map<string, boolean>();
-	const source = new Map([["button#menu", "src/client/App.tsx:2"]]);
-	function run(saved: Map<string, boolean>, expected: boolean) {
-		resetRobloxRuntime();
-		const root = createRoot(new ScreenGui("preview") as unknown as HostInstance);
-		let doc: InstanceType<typeof coreModule.DocumentRegistry> | undefined;
-		let toggle: () => void;
-		let current: boolean | undefined;
-		function App() {
-			const [value, setValue] = usePreviewState<boolean>("menu", true);
-			current = value;
-			toggle = () => setValue(false);
-			return Hula.createElement("button", { id: "menu", style: "display:flex;color:red" }, "Menu");
-		}
-		act(() => root.render(ReactMock.createElement(HulaProvider, {
-			previewSources: source,
-			previewState: saved,
-			onDocument: (value: InstanceType<typeof coreModule.DocumentRegistry>) => { doc = value; },
-		}, ReactMock.createElement(App))));
-		expect(current).toBe(expected);
-		const [gui] = doc!.previewElements.keys();
-		expect(doc!.inspectElement(gui)?.get("source")).toBe("src/client/App.tsx:2");
-		expect(doc!.inspectElement(gui)?.get("display")).toBe("flex");
-		expect(doc!.inspectElement(gui)?.get("matched")).toBe("[inline]");
-		act(() => toggle());
-		expect(saved.get("menu")).toBe(false);
-		act(() => root.unmount());
-		expect([...doc!.previewElements.keys()]).toHaveLength(0);
-	}
-	run(store, true);
-	run(store, false);
-	run(new Map(), true);
 });

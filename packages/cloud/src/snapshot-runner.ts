@@ -9,101 +9,33 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-	Enum,
+	registerEmulatorModules,
+	startEmulatorSession,
+	Workspace,
+	StarterGui,
 	Folder,
 	GuiObject,
-	GuiService,
 	Instance,
 	Players,
 	ReplicatedStorage,
 	RunService,
-	ScreenGui,
 	StringValue,
-	TweenService,
-	UserInputService,
 	Vector2,
 	advanceTasks,
 	solveRobloxTree,
-	ReactMock,
-	ReactRobloxMock,
 	act,
 	renderSnapshotHtml,
 	type SnapshotInstance,
 } from "../../emulator/index";
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dir, "../../..");
+const ROOT_DIR = path.resolve(__dir, "../../..");
 const CHROMIUM_BIN = process.env.CHROMIUM_BIN ?? "/usr/bin/chromium";
 
-const StarterGui = new Folder();
-StarterGui.Name = "StarterGui";
-const Lighting = new Folder();
-Lighting.Name = "Lighting";
-const Workspace = (globalThis as Record<string, unknown>).game
-	? ((globalThis as Record<string, unknown>).game as { Workspace: unknown }).Workspace
-	: new Folder();
-
-const SERVICES_MOCK = {
-	UserInputService,
-	TweenService,
-	RunService,
-	GuiService,
-	Players,
-	ReplicatedStorage,
-	StarterGui,
-	Lighting,
-	Workspace,
-};
-
+const session = startEmulatorSession();
 let coreModule: typeof import("../../core/src/index");
 
-Bun.plugin({
-	name: "hula-cloud-snapshot",
-	setup(build) {
-		build.onResolve({ filter: /^@hula\/core$/ }, () => ({
-			path: path.join(REPO_ROOT, "packages/core/src/index.ts"),
-		}));
-		build.onLoad({ filter: /packages\/core\/out\/init\.luau$/ }, () => ({
-			exports: coreModule as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onResolve({ filter: /^@rbxts\/react-roblox$/ }, () => ({ path: "react-roblox", namespace: "hula-mock" }));
-		build.onResolve({ filter: /^@rbxts\/react$/ }, () => ({ path: "react", namespace: "hula-mock" }));
-		build.onResolve({ filter: /^@rbxts\/services$/ }, () => ({ path: "services", namespace: "hula-mock" }));
-		build.onLoad({ filter: /.*/, namespace: "hula-mock" }, (args) => {
-			if (args.path === "react-roblox") return { exports: ReactRobloxMock as unknown as Record<string, unknown>, loader: "object" };
-			if (args.path === "react") return { exports: ReactMock as unknown as Record<string, unknown>, loader: "object" };
-			return { exports: SERVICES_MOCK, loader: "object" };
-		});
-		build.onLoad({ filter: /@rbxts[+/]react-roblox/ }, () => ({
-			exports: ReactRobloxMock as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /@rbxts[+/]react[^-]/ }, () => ({
-			exports: ReactMock as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /@rbxts[+/]services/ }, () => ({
-			exports: SERVICES_MOCK,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /\.tsx$/ }, async (args) => {
-			const src = await Bun.file(args.path).text();
-			const isCore = args.path.includes("/packages/core/src/");
-			const transpiler = new Bun.Transpiler({
-				loader: "tsx",
-				tsconfig: {
-					compilerOptions: {
-						jsx: "react",
-						jsxFactory: isCore ? "React.createElement" : "Hula.createElement",
-						jsxFragmentFactory: isCore ? "React.Fragment" : "Hula.Fragment",
-					},
-				},
-			});
-			return { contents: transpiler.transformSync(src), loader: "js" };
-		});
-	},
-});
+registerEmulatorModules(path.join(ROOT_DIR, "packages/core/src/index.ts"), () => coreModule);
 
 function populateStylesFolder(stylesDir: string): Instance {
 	const tsFolder = new Folder();
@@ -219,16 +151,14 @@ async function main() {
 	const width = Number(process.argv[4] ?? "1280") || 1280;
 	const height = Number(process.argv[5] ?? "720") || 720;
 
-	if (!projectDir || !outPng || !fs.existsSync(projectDir)) {
+	if (!process.argv[2] || !process.argv[3] || !fs.existsSync(projectDir)) {
 		console.log(JSON.stringify({ ok: false, error: "Invalid projectDir or outPng" }));
-		process.exit(1);
+		process.exitCode = 1;
+		return;
 	}
 
 	// Set mock viewport size
-	const cam = (globalThis as Record<string, unknown>).game as { Workspace?: { CurrentCamera?: { ViewportSize: Vector2 } } };
-	if (cam?.Workspace?.CurrentCamera) {
-		cam.Workspace.CurrentCamera.ViewportSize = new Vector2(width, height);
-	}
+	Workspace.CurrentCamera.ViewportSize = new Vector2(width, height);
 
 	coreModule = await import("../../core/src/index.ts");
 	populateStylesFolder(path.join(projectDir, "src/shared/styles"));
@@ -241,7 +171,8 @@ async function main() {
 	const entry = entryCandidates.find((p) => fs.existsSync(p));
 	if (!entry) {
 		console.log(JSON.stringify({ ok: false, error: "No TSX entry file found in project" }));
-		process.exit(1);
+		process.exitCode = 1;
+		return;
 	}
 
 	// Mount user TSX inside act()
@@ -256,8 +187,9 @@ async function main() {
 
 	if (!screenGui) {
 		const found = playerGui.GetChildren().map((c) => `${c.ClassName}(${c.Name})`);
-		console.log(JSON.stringify({ ok: false, error: `Entry did not mount a ScreenGui into PlayerGui (children: ${found.join(", ")})` }));
-		process.exit(1);
+		console.log(JSON.stringify({ ok: false, error: `Entry did not mount a ScreenGui into StarterGui or PlayerGui (PlayerGui children: ${found.join(", ")})` }));
+		process.exitCode = 1;
+		return;
 	}
 
 	// Solve layout + let mount effects (e.g. window centering, ResizeObservers) settle
@@ -330,7 +262,8 @@ async function main() {
 				audit,
 			}),
 		);
-		process.exit(1);
+		process.exitCode = 1;
+		return;
 	}
 
 	console.log(
@@ -346,4 +279,4 @@ async function main() {
 	);
 }
 
-main();
+await main().finally(session.dispose);

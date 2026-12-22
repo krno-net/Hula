@@ -2,26 +2,12 @@
 // Faithfully computes AbsoluteSize, AbsolutePosition, CanvasSize, and TextBounds across multiple
 // frames (firing GetPropertyChangedSignal("AbsoluteSize") like real Roblox), and audits the tree
 // against all Hula Roblox GUI invariants.
+import { Enum, Vector2, UDim2 } from "./datatypes";
 import {
-	CanvasGroup,
-	Enum,
-	GuiObject,
-	Instance,
-	ScreenGui,
-	ScrollingFrame,
-	TextBox,
-	TextButton,
-	TextLabel,
-	UIAspectRatioConstraint,
-	UIFlexItem,
-	UIListLayout,
-	UIPadding,
-	UIScale,
-	UISizeConstraint,
-	UDim2,
-	Vector2,
-	game,
-} from "./roblox-runtime";
+	Instance, ScreenGui, GuiObject, CanvasGroup, ScrollingFrame, TextLabel, TextBox,
+	UIListLayout, UIFlexItem, UIPadding, UISizeConstraint, UIScale, UIAspectRatioConstraint,
+} from "./instances";
+import { Workspace } from "./services";
 
 // Stores per-frame [w, h] history for each GuiObject from the most recent solveRobloxTree run.
 const layoutHistory = new WeakMap<GuiObject, Array<[number, number]>>();
@@ -98,7 +84,15 @@ function browserCssFont(node: TextLabel, fontSize: number): string {
 	return `${italic}${weight} ${fontSize}px ${family}`;
 }
 
-function measureText(node: TextLabel, availWidth: number): Vector2 {
+const TEXT_MEASURE_CACHE_MAX = 2048;
+
+interface TextMeasureCache {
+	entries: Map<string, Vector2>;
+	// The Luau shim replaces Map.size with a function.
+	count: number;
+}
+
+function measureText(cache: TextMeasureCache, node: TextLabel, availWidth: number): Vector2 {
 	const raw = node.Text || (node instanceof TextBox ? node.PlaceholderText : "");
 	const text = node.RichText ? stripRichText(raw) : raw;
 	const fontSize = Math.max(node.TextSize || 14, 1);
@@ -110,60 +104,105 @@ function measureText(node: TextLabel, availWidth: number): Vector2 {
 	}
 
 	const ctx = getBrowserMeasureCtx();
+	const cssFont = ctx ? browserCssFont(node, fontSize) : "";
+	const wrapWidth = node.TextWrapped && availWidth > 0 ? availWidth : 0;
+	const cacheKey = `${ctx ? cssFont : fontSize}\0${text}\0${wrapWidth}\0${lineH}`;
+	const cached = cache.entries.get(cacheKey);
+	if (cached) {
+		return cached;
+	}
 	if (ctx) {
-		ctx.font = browserCssFont(node, fontSize);
+		ctx.font = cssFont;
 	}
 
 	const paragraphs = text.split("\n");
-	if (!node.TextWrapped || availWidth <= 0) {
+	let result: Vector2;
+	if (wrapWidth === 0) {
 		let maxW = 0;
 		for (const p of paragraphs) {
 			maxW = Math.max(maxW, ctx ? ctx.measureText(p).width : p.length * charW);
 		}
-		return new Vector2(ctx ? maxW : Math.ceil(maxW), paragraphs.length * lineH);
-	}
+		result = new Vector2(ctx ? maxW : Math.ceil(maxW), paragraphs.length * lineH);
+	} else {
+		const maxCharsPerLine = Math.max(Math.floor(availWidth / charW), 1);
+		let totalLines = 0;
+		let maxLineW = 0;
 
-	const maxCharsPerLine = Math.max(Math.floor(availWidth / charW), 1);
-	let totalLines = 0;
-	let maxLineW = 0;
-
-	for (const para of paragraphs) {
-		if (para.length === 0) {
-			totalLines++;
-			continue;
-		}
-		const words = para.split(" ");
-		let curLen = 0;
-		for (const word of words) {
-			if (curLen === 0) {
-				if (word.length > maxCharsPerLine) {
-					const chunks = Math.ceil(word.length / maxCharsPerLine);
-					totalLines += chunks - 1;
-					maxLineW = Math.max(maxLineW, availWidth);
-					curLen = word.length % maxCharsPerLine || maxCharsPerLine;
-				} else {
-					curLen = word.length;
-				}
-			} else if (curLen + 1 + word.length <= maxCharsPerLine) {
-				curLen += 1 + word.length;
-			} else {
-				maxLineW = Math.max(maxLineW, curLen * charW);
+		for (const para of paragraphs) {
+			if (para.length === 0) {
 				totalLines++;
-				if (word.length > maxCharsPerLine) {
-					const chunks = Math.ceil(word.length / maxCharsPerLine);
-					totalLines += chunks - 1;
-					maxLineW = Math.max(maxLineW, availWidth);
-					curLen = word.length % maxCharsPerLine || maxCharsPerLine;
+				continue;
+			}
+			const words = para.split(" ");
+			let curLen = 0;
+			for (const word of words) {
+				if (curLen === 0) {
+					if (word.length > maxCharsPerLine) {
+						const chunks = Math.ceil(word.length / maxCharsPerLine);
+						totalLines += chunks - 1;
+						maxLineW = Math.max(maxLineW, availWidth);
+						curLen = word.length % maxCharsPerLine || maxCharsPerLine;
+					} else {
+						curLen = word.length;
+					}
+				} else if (curLen + 1 + word.length <= maxCharsPerLine) {
+					curLen += 1 + word.length;
 				} else {
-					curLen = word.length;
+					maxLineW = Math.max(maxLineW, curLen * charW);
+					totalLines++;
+					if (word.length > maxCharsPerLine) {
+						const chunks = Math.ceil(word.length / maxCharsPerLine);
+						totalLines += chunks - 1;
+						maxLineW = Math.max(maxLineW, availWidth);
+						curLen = word.length % maxCharsPerLine || maxCharsPerLine;
+					} else {
+						curLen = word.length;
+					}
 				}
 			}
+			maxLineW = Math.max(maxLineW, curLen * charW);
+			totalLines++;
 		}
-		maxLineW = Math.max(maxLineW, curLen * charW);
-		totalLines++;
+
+		result = new Vector2(Math.min(Math.ceil(maxLineW), Math.ceil(availWidth)), Math.max(totalLines, 1) * lineH);
 	}
 
-	return new Vector2(Math.min(Math.ceil(maxLineW), Math.ceil(availWidth)), Math.max(totalLines, 1) * lineH);
+	if (cache.count >= TEXT_MEASURE_CACHE_MAX) {
+		cache.entries.clear();
+		cache.count = 0;
+	}
+	cache.entries.set(cacheKey, result);
+	cache.count++;
+	return result;
+}
+
+// Flex can measure a node twice. Only its last box belongs to the frame.
+class LayoutFrame {
+	readonly boxes = new Map<GuiObject, { x: number; y: number; size: Vector2; dx: number; dy: number }>();
+
+	constructor(readonly text: TextMeasureCache) {}
+
+	translate(node: GuiObject, dx: number, dy: number) {
+		const box = this.boxes.get(node)!;
+		box.dx += dx;
+		box.dy += dy;
+	}
+
+	commit(root: Instance) {
+		const pending: (() => void)[] = [];
+		const visit = (node: Instance, dx: number, dy: number) => {
+			if (node instanceof GuiObject) {
+				const box = this.boxes.get(node);
+				if (!box) return;
+				dx += box.dx;
+				dy += box.dy;
+				node.applyLayout(new Vector2(box.x + dx, box.y + dy), box.size, pending);
+			}
+			for (const child of node.Children) visit(child, dx, dy);
+		};
+		visit(root, 0, 0);
+		for (const notify of pending) notify();
+	}
 }
 
 function resolvePadding(pad: UIPadding | undefined, refW: number, refH: number) {
@@ -217,6 +256,7 @@ interface LayoutBox {
 }
 
 function layoutGuiObject(
+	frame: LayoutFrame,
 	node: GuiObject,
 	parentInnerW: number,
 	parentInnerH: number,
@@ -264,7 +304,7 @@ function layoutGuiObject(
 	let contentH = 0;
 	if (node instanceof TextLabel) {
 		const wrapAvailW = !autoX ? innerW : sizeConstraint && Number.isFinite(sizeConstraint.MaxSize.X) ? Math.max(sizeConstraint.MaxSize.X - padX, 0) : 0;
-		const bounds = measureText(node, wrapAvailW);
+		const bounds = measureText(frame.text, node, wrapAvailW);
 		node.TextBounds = new Vector2(bounds.X * scale, bounds.Y * scale);
 		contentW = Math.max(contentW, bounds.X);
 		contentH = Math.max(contentH, bounds.Y);
@@ -325,7 +365,7 @@ function layoutGuiObject(
 					? flex.ItemLineAlignment
 					: list.ItemLineAlignment;
 
-			const box = layoutGuiObject(ch, innerW, innerH, contentOriginX, contentOriginY, scale);
+			const box = layoutGuiObject(frame, ch, innerW, innerH, contentOriginX, contentOriginY, scale);
 			measured.push({ child: ch, w: box.w, h: box.h, flexGrow: grow, flexShrink: shrink, lineAlign });
 		}
 
@@ -435,14 +475,10 @@ function layoutGuiObject(
 				const targetW = isHoriz ? mSize : cSize;
 				const targetH = isHoriz ? cSize : mSize;
 
-				const needReLayout =
-					Math.abs(targetW - it.w) > 0.25 ||
-					Math.abs(targetH - it.h) > 0.25 ||
-					Math.abs(childX * scale - it.child.AbsolutePosition.X) > 0.25 ||
-					Math.abs(childY * scale - it.child.AbsolutePosition.Y) > 0.25;
-
-				if (needReLayout) {
+				const sizeChanged = Math.abs(targetW - it.w) > 0.25 || Math.abs(targetH - it.h) > 0.25;
+				if (sizeChanged) {
 					const rebox = layoutGuiObject(
+						frame,
 						it.child,
 						innerW,
 						innerH,
@@ -454,6 +490,11 @@ function layoutGuiObject(
 					);
 					lineMaxCross = Math.max(lineMaxCross, isHoriz ? rebox.h : rebox.w);
 				} else {
+					const dx = (childX - contentOriginX) * scale;
+					const dy = (childY - contentOriginY) * scale;
+					if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) {
+						frame.translate(it.child, dx, dy);
+					}
 					lineMaxCross = Math.max(lineMaxCross, isHoriz ? it.h : it.w);
 				}
 
@@ -474,16 +515,13 @@ function layoutGuiObject(
 	} else {
 		// Free-positioned children (no UIListLayout)
 		for (const ch of visibleKids) {
-			const childBox = layoutGuiObject(ch, innerW, innerH, contentOriginX, contentOriginY, scale);
+			const childBox = layoutGuiObject(frame, ch, innerW, innerH, contentOriginX, contentOriginY, scale);
 			const px = ch.Position.X.Scale * innerW + ch.Position.X.Offset - ch.AnchorPoint.X * childBox.w;
 			const py = ch.Position.Y.Scale * innerH + ch.Position.Y.Offset - ch.AnchorPoint.Y * childBox.h;
-			const childAbsX = contentOriginX + px;
-			const childAbsY = contentOriginY + py;
-			if (
-				Math.abs(childAbsX * scale - ch.AbsolutePosition.X) > 0.25 ||
-				Math.abs(childAbsY * scale - ch.AbsolutePosition.Y) > 0.25
-			) {
-				layoutGuiObject(ch, innerW, innerH, childAbsX, childAbsY, scale);
+			const dx = px * scale;
+			const dy = py * scale;
+			if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) {
+				frame.translate(ch, dx, dy);
 			}
 			contentW = Math.max(contentW, childBox.w);
 			contentH = Math.max(contentH, childBox.h);
@@ -522,11 +560,10 @@ function layoutGuiObject(
 		}
 	}
 
-	// Commit AbsolutePosition & AbsoluteSize (fires GetPropertyChangedSignal when changed)
+	// Parent placement may still translate this entire branch.
 	const finalAbsX = originX * parentScale + w * parentScale * (1 - ownScale) * node.AnchorPoint.X;
 	const finalAbsY = originY * parentScale + h * parentScale * (1 - ownScale) * node.AnchorPoint.Y;
-	node.AbsolutePosition = new Vector2(finalAbsX, finalAbsY);
-	node.AbsoluteSize = new Vector2(w * scale, h * scale);
+	frame.boxes.set(node, { x: finalAbsX, y: finalAbsY, size: new Vector2(w * scale, h * scale), dx: 0, dy: 0 });
 
 	return { w, h };
 }
@@ -559,13 +596,16 @@ function clearHistory(root: Instance): void {
  * `CanvasSize`, and `TextBounds`, and firing `GetPropertyChangedSignal("AbsoluteSize")` on changes.
  */
 export function solveRobloxTree(root: Instance, viewportW: number, viewportH: number, frames = 6): void {
-	game.Workspace.CurrentCamera.ViewportSize = new Vector2(viewportW, viewportH);
+	Workspace.CurrentCamera.ViewportSize = new Vector2(viewportW, viewportH);
+	const cache: TextMeasureCache = { entries: new Map(), count: 0 };
+	const trackHistory = frames > 1;
 	clearHistory(root);
 
 	for (let f = 0; f < Math.max(frames, 1); f++) {
+		const frame = new LayoutFrame(cache);
 		if (root instanceof GuiObject) {
 			if (root.Visible) {
-				layoutGuiObject(root, viewportW, viewportH, 0, 0, 1);
+				layoutGuiObject(frame, root, viewportW, viewportH, 0, 0, 1);
 			}
 		} else {
 			if (root instanceof ScreenGui) {
@@ -574,24 +614,27 @@ export function solveRobloxTree(root: Instance, viewportW: number, viewportH: nu
 			}
 			for (const ch of root.Children) {
 				if (ch instanceof GuiObject && ch.Visible) {
-					const box = layoutGuiObject(ch, viewportW, viewportH, 0, 0, 1);
+					const box = layoutGuiObject(frame, ch, viewportW, viewportH, 0, 0, 1);
 					const px = ch.Position.X.Scale * viewportW + ch.Position.X.Offset - ch.AnchorPoint.X * box.w;
 					const py = ch.Position.Y.Scale * viewportH + ch.Position.Y.Offset - ch.AnchorPoint.Y * box.h;
-					if (Math.abs(px - ch.AbsolutePosition.X) > 0.25 || Math.abs(py - ch.AbsolutePosition.Y) > 0.25) {
-						layoutGuiObject(ch, viewportW, viewportH, px, py, 1);
+					if (Math.abs(px) > 0.25 || Math.abs(py) > 0.25) {
+						frame.translate(ch, px, py);
 					}
 				} else if (ch instanceof ScreenGui) {
 					ch.AbsolutePosition = new Vector2(0, 0);
 					ch.AbsoluteSize = new Vector2(viewportW, viewportH);
 					for (const sub of ch.Children) {
 						if (sub instanceof GuiObject && sub.Visible) {
-							layoutGuiObject(sub, viewportW, viewportH, 0, 0, 1);
+							layoutGuiObject(frame, sub, viewportW, viewportH, 0, 0, 1);
 						}
 					}
 				}
 			}
 		}
-		recordHistory(root);
+		frame.commit(root);
+		if (trackHistory) {
+			recordHistory(root);
+		}
 	}
 }
 

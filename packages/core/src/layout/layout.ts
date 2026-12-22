@@ -12,6 +12,8 @@ interface LayoutFonts {
 	readonly mono: Font;
 }
 
+export type SelectTextProps = ReturnType<typeof selectTextProps>;
+
 /** How a container lays out its children: block flow, inline flow (wrapping row), flex, or grid. */
 export type Layout = "block" | "inline" | "row" | "column";
 
@@ -168,8 +170,8 @@ export function flexDistribution(justify: string | undefined): Enum.UIFlexAlignm
 	return Enum.UIFlexAlignment.None;
 }
 
-export function textAlignment(c: Computed, display: string): Enum.TextXAlignment {
-	if (isFlex(display)) {
+export function textAlignment(c: Computed, display?: string): Enum.TextXAlignment {
+	if (display !== undefined && isFlex(display)) {
 		const column = (prop(c, "flex-direction") ?? "row").sub(1, 6) === "column";
 		return TEXT_X[alignment(prop(c, column ? "align-items" : "justify-content")) ?? "start"];
 	}
@@ -211,15 +213,49 @@ export function transformText(c: Computed, text: string): string {
 	return text;
 }
 
-export function textProps(c: Computed, doc: LayoutFonts, opacity: number) {
+/** Keep paint separate so animated hosts get their colors from paintOf. */
+export function textPaint(c: Computed, opacity: number) {
 	const [color, alpha] = colorOf(c, "color") ?? [new Color3(), 1];
-	const lh = resolveLineHeight(c);
+	return { TextColor3: color, TextTransparency: 1 - alpha * opacity };
+}
+
+export function textProps(c: Computed, doc: LayoutFonts) {
+	return { TextSize: c.fontSize, FontFace: fontOf(c, doc), LineHeight: resolveLineHeight(c) };
+}
+
+export function allowsTextWrap(c: Computed) {
+	const whiteSpace = prop(c, "white-space");
+	return whiteSpace !== "nowrap" && whiteSpace !== "pre";
+}
+
+export function labelProps(c: Computed, doc: LayoutFonts, constrained: boolean, display?: string, align?: Enum.TextXAlignment) {
 	return {
-		TextColor3: color,
-		TextTransparency: 1 - alpha * opacity,
-		TextSize: c.fontSize,
-		FontFace: fontOf(c, doc),
-		LineHeight: lh,
+		...textProps(c, doc),
+		TextXAlignment: align ?? textAlignment(c, display),
+		TextWrapped: constrained && allowsTextWrap(c),
+		TextTruncate: constrained && prop(c, "text-overflow") === "ellipsis" ? Enum.TextTruncate.AtEnd : Enum.TextTruncate.None,
+	};
+}
+
+export function selectTextProps(c: Computed, doc: LayoutFonts, opacity: number) {
+	return {
+		...textProps(c, doc),
+		...textPaint(c, opacity),
+		TextXAlignment: Enum.TextXAlignment.Left,
+		TextYAlignment: Enum.TextYAlignment.Center,
+		TextWrapped: false,
+		TextTruncate: Enum.TextTruncate.AtEnd,
+	};
+}
+
+export function selectGlyphProps(text: SelectTextProps, sizeReduction: number, transparency = text.TextTransparency) {
+	return {
+		FontFace: text.FontFace,
+		TextSize: math.max(text.TextSize - sizeReduction, 10),
+		TextColor3: text.TextColor3,
+		TextTransparency: transparency,
+		TextXAlignment: Enum.TextXAlignment.Right,
+		TextYAlignment: Enum.TextYAlignment.Center,
 	};
 }
 
@@ -238,7 +274,7 @@ export function listLayout(layout: Layout, c: Computed, ctx: LenContext, grid?: 
 	if (layout === "inline")
 		return {
 			FillDirection: Enum.FillDirection.Horizontal,
-			Wraps: true,
+			Wraps: allowsTextWrap(c),
 			HorizontalAlignment: H_ALIGN[textAlign],
 			VerticalAlignment: Enum.VerticalAlignment.Center,
 			ItemLineAlignment: Enum.ItemLineAlignment.Center,
@@ -342,15 +378,9 @@ export function paintOf(c: Computed, kind: PaintKind): Record<string, unknown> {
 	const opacity = opacityOf(c);
 	const own = kind.group ? 1 : opacity;
 	const background = colorOf(c, "background-color");
-	const out: Record<string, unknown> = {
-		BackgroundColor3: background?.[0] ?? new Color3(),
-		BackgroundTransparency: background !== undefined ? 1 - background[1] * own : 1,
-	};
-	if (kind.hasText) {
-		const [color, alpha] = colorOf(c, "color") ?? [new Color3(), 1];
-		out.TextColor3 = color;
-		out.TextTransparency = 1 - alpha * own;
-	}
+	const out: Record<string, unknown> = kind.hasText ? textPaint(c, own) : {};
+	out.BackgroundColor3 = background?.[0] ?? new Color3();
+	out.BackgroundTransparency = background !== undefined ? 1 - background[1] * own : 1;
 	if (kind.image) out.ImageTransparency = 1 - own;
 	if (kind.group) out.GroupTransparency = 1 - opacity;
 	const t = readTransform(c, kind.ctx);

@@ -143,31 +143,60 @@ local function auditDevices(view, widget, live)
 	return reports
 end
 
+local function inputReport(view, widget, cmd, live, held)
+	interact(view, widget, cmd, live, held)
+	return inspect(view, live)
+end
+
+local handlers = {
+	inspect = function(view, widget, cmd, live)
+		return inspect(view, live)
+	end,
+	screenshot = function(view, widget, cmd, live)
+		local report = inspect(view, live)
+		assert(not report.truncated, "ERR_TOO_LARGE")
+		report.rgba = Capture.read(view.host, live)
+		return report
+	end,
+	device = function(view, widget, cmd, live)
+		selectDevice(view, cmd.name, live)
+		return inspect(view, live, cmd.name)
+	end,
+	["audit-devices"] = function(view, widget, cmd, live)
+		return auditDevices(view, widget, live)
+	end,
+	hover = inputReport,
+	click = inputReport,
+	scroll = inputReport,
+	drag = inputReport,
+	key = inputReport,
+	text = inputReport,
+}
+
 local function execute(view, widget, cmd, live, held)
 	assert(live(), "ERR_CHANGED")
 	local action = cmd.action
 	local allowed = protocol.actions[action]
-	assert(allowed, "ERR_COMMAND")
+	local handle = handlers[action]
+	assert(allowed and handle and not protocol.localActions[action], "ERR_COMMAND")
+	for _, field in allowed do
+		assert(cmd[field] ~= nil, "ERR_COMMAND")
+	end
 	for field in cmd do
 		assert(field == "ticket" or field == "action" or table.find(allowed, field), "ERR_COMMAND")
 	end
-	if action == "audit-devices" then
-		return auditDevices(view, widget, live)
-	elseif action == "device" then
-		selectDevice(view, cmd.name, live)
-	elseif #allowed > 0 then
-		interact(view, widget, cmd, live, held)
-	end
-	local report = inspect(view, live, cmd.name)
-	if action == "screenshot" then
-		assert(not report.truncated, "ERR_TOO_LARGE")
-		report.rgba = Capture.read(view.host, live)
-	end
+	local report = handle(view, widget, cmd, live, held)
 	assert(live(), "ERR_CHANGED")
 	return report
 end
 
 function Agent.bind(marker, widget, current)
+	for name in protocol.actions do
+		assert(handlers[name] and not protocol.localActions[name], "ERR_COMMAND")
+	end
+	for name in handlers do
+		assert(protocol.actions[name], "ERR_COMMAND")
+	end
 	local closed, busy, last = false, false, nil
 	local held = {}
 	local changed, pending

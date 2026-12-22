@@ -1,6 +1,6 @@
 // Check source boundaries using the compiler already pinned by @hula/core.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import { posix as path } from "node:path";
 
 const ts = createRequire(new URL("../packages/core/package.json", import.meta.url))("typescript");
@@ -10,7 +10,6 @@ const publicFiles = {
 	"@hula/core": "core/src/index.ts",
 	"@hula/emulator": "emulator/index.ts",
 	"@hula/emulator/luau-shim": "emulator/luau-shim.ts",
-	hula: "cli/api.mjs",
 };
 
 export function readPackages() {
@@ -33,6 +32,15 @@ export function checkArchitecture(files) {
 	const errors = [];
 	const graph = new Map();
 	const folders = new Set();
+	const packages = new Map();
+	for (const [file, text] of files) {
+		if (!file.endsWith("/package.json")) continue;
+		const pkg = JSON.parse(text);
+		packages.set(path.dirname(file), new Set(Object.keys({
+			...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies, ...pkg.optionalDependencies,
+		})));
+	}
+	const isolated = isolatedModules(files);
 	for (const [file, text] of files) {
 		if (!source.test(file)) continue;
 		const dir = path.dirname(file);
@@ -42,7 +50,7 @@ export function checkArchitecture(files) {
 			if (!file.startsWith("cli/studio/plugin/") && !isTest(file)) errors.push(`${file}: unexpected plugin location`);
 			continue;
 		}
-		for (const { spec, typeOnly } of imports(file, text, errors)) {
+		for (const { spec, typeOnly } of imports(file, text, errors, isolated)) {
 			const target = resolve(files, dir, spec);
 			if (target === null) {
 				errors.push(`${file}: unresolved import ${spec}`);
@@ -50,6 +58,11 @@ export function checkArchitecture(files) {
 			}
 			const reason = violation(file, target ?? spec);
 			if (reason) errors.push(`${file} -> ${spec}: ${reason}`);
+			else if (!target && !isBuiltin(spec) && spec !== "bun" && spec !== "bun:test") {
+				const name = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+				const owner = file.startsWith("cli/registry/") ? "core" : file.split("/")[0];
+				if (!packages.get(owner)?.has(name)) errors.push(`${file}: undeclared dependency ${name}`);
+			}
 			if (target && !typeOnly) graph.get(file).push(target);
 		}
 	}
@@ -60,8 +73,8 @@ export function checkArchitecture(files) {
 		if (!file.endsWith("/package.json")) continue;
 		const manifest = JSON.parse(text);
 		for (const name of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies, ...manifest.optionalDependencies })) {
-			if (Object.hasOwn(publicFiles, name) || name === "@hula/cloud") {
-				const reason = violation(file, publicFiles[name] ?? "cloud/src/server.ts");
+			if (Object.hasOwn(publicFiles, name) || name === "@hula/cloud" || name === "hula") {
+				const reason = violation(file, name === "hula" ? "cli/hula.mjs" : publicFiles[name] ?? "cloud/src/server.ts");
 				if (reason) errors.push(`${file} -> ${name}: ${reason}`);
 			}
 		}
@@ -75,15 +88,33 @@ export function checkArchitecture(files) {
 	return [...errors, ...cycles(graph)];
 }
 
-function imports(file, text, errors) {
+// Bind only the modules with service restrictions. The two ambient declarations let
+// the checker distinguish Roblox globals from local names and object properties.
+function isolatedModules(files) {
+	const options = { noResolve: true, noLib: true, types: [], target: ts.ScriptTarget.Latest };
+	const modules = new Map([["services.d.ts", "declare const game: unknown, workspace: unknown;"]]);
+	for (const [file, text] of files) {
+		if (/^core\/src\/(css|layout)\/.*\.tsx?$/.test(file)) modules.set(file, text);
+	}
+	const host = ts.createCompilerHost(options);
+	host.getSourceFile = (name) => modules.has(name) ? ts.createSourceFile(name, modules.get(name), options.target, true) : undefined;
+	return ts.createProgram([...modules.keys()], options, host);
+}
+
+function imports(file, text, errors, program) {
 	const result = [];
-	const isolated = /^core\/src\/(css|layout)\//.test(file);
+	const isolated = program.getSourceFile(file);
+	const checker = isolated && program.getTypeChecker();
 	function add(node, typeOnly = false) {
 		if (node && ts.isStringLiteralLike(node)) result.push({ spec: node.text, typeOnly });
 	}
 	function visit(node) {
-		if (isolated && ts.isIdentifier(node) && (node.text === "game" || node.text === "workspace")) {
-			errors.push(`${file}: pass service data to CSS and layout as values`);
+		if (checker && ts.isIdentifier(node) && (node.text === "game" || node.text === "workspace")) {
+			const symbol = ts.isShorthandPropertyAssignment(node.parent)
+				? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+			if (symbol?.valueDeclaration?.getSourceFile().fileName === "services.d.ts") {
+				errors.push(`${file}: pass service data to CSS and layout as values`);
+			}
 		}
 		if (ts.isImportDeclaration(node)) {
 			const clause = node.importClause;
@@ -104,7 +135,7 @@ function imports(file, text, errors) {
 		}
 		ts.forEachChild(node, visit);
 	}
-	visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest));
+	visit(isolated ?? ts.createSourceFile(file, text, ts.ScriptTarget.Latest));
 	return result;
 }
 

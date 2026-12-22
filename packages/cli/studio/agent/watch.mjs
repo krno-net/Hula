@@ -2,12 +2,13 @@
 import { lstatSync, watch } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { projectCache } from "../../dev/session-files.mjs";
 import { runAgent } from "./agent.mjs";
 
 export async function watchLayouts(cwd, run = runAgent, emit = console.log, signal) {
-	const cache = join(cwd, "node_modules/.cache/hula");
+	const cache = projectCache(cwd);
 	const info = name => lstatSync(join(cache, name), { throwIfNoEntry: false });
-	const session = info("dev.lock");
+	const session = cache && info("dev.lock");
 	if (!session?.isDirectory() || !info("agent-request.txt")?.isFile() || !info("reload.txt")?.isFile()) {
 		throw new Error("Start hula dev with agent enabled and connect the Studio preview first.");
 	}

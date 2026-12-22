@@ -1,9 +1,9 @@
 // Exercise the Studio agent through CLI commands, the MCP adapter and the local bridge.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -27,7 +27,7 @@ const layout = { width: 2, height: 1, nodes: [button], truncated: false };
 const bytes = Buffer.from([255, 0, 0, 255, 0, 255, 0, 255]);
 const shot = { ...layout, rgba: bytes.toString("base64") };
 
-test("Packed CLI and MCP read the protocol embedded by the Studio plugin project", async (t) => {
+async function packedStudio(t) {
 	const dir = project(t);
 	const archive = join(dir, "hula.tgz");
 	await runFile("bun", ["pm", "pack", "--ignore-scripts", "--filename", archive], {
@@ -37,7 +37,12 @@ test("Packed CLI and MCP read the protocol embedded by the Studio plugin project
 	const studio = join(dir, "package", "studio");
 	const { tree } = JSON.parse(readFileSync(join(studio, "plugin.project.json"), "utf8"));
 	assert.equal(tree.Protocol?.$path, "protocol.json");
-	const file = join(studio, tree.Protocol.$path);
+	return studio;
+}
+
+test("Packed CLI and MCP read the protocol embedded by the Studio plugin project", async (t) => {
+	const studio = await packedStudio(t);
+	const file = join(studio, "protocol.json");
 	const protocol = JSON.parse(readFileSync(file, "utf8"));
 	// Change only the unpacked fixture so hard-coded copies of the defaults cannot pass.
 	protocol.limits.maxWheel = 3;
@@ -54,11 +59,81 @@ test("Packed CLI and MCP read the protocol embedded by the Studio plugin project
 	assert.equal(reply.error.code, -32602);
 });
 
+test("Wider packed limits reach the Studio request adapter through CLI, MCP and replay", async (t) => {
+	const dir = project(t);
+	const studio = await packedStudio(t);
+	const file = join(studio, "protocol.json");
+	const protocol = JSON.parse(readFileSync(file, "utf8"));
+	protocol.limits.maxWheel = 100;
+	protocol.limits.maxDimension = 100001;
+	writeFileSync(file, JSON.stringify(protocol));
+	const agent = await import(pathToFileURL(join(studio, "agent/agent.mjs")));
+	const { respond } = await import(pathToFileURL(join(studio, "agent/agent-mcp.mjs")));
+	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
+	const { x, wheel } = tools.find(tool => tool.name === "studio_scroll").inputSchema.properties;
+	assert.equal(x.maximum, 100000);
+	assert.deepEqual(wheel, { type: "integer", minimum: -100, maximum: 100, not: { const: 0 } });
+
+	const calls = [];
+	const request = async (_, cmd) => { calls.push(cmd); return layout; };
+	const cli = (...args) => agent.runAgent(dir, args, request);
+	const mcp = (action, args) => callTool(action, args, (_, cmd) => agent.runCommand(dir, cmd, request), respond);
+	await cli("record", "start");
+	await cli("scroll", "100000", "0", "100");
+	assert.equal((await mcp("scroll", { x: 0, y: 1, wheel: -100 })).result.isError, undefined);
+	const expected = [{ action: "scroll", x: 100000, y: 0, wheel: 100 }, { action: "scroll", x: 0, y: 1, wheel: -100 }];
+	assert.deepEqual(calls, expected);
+	assert.equal((await cli("record", "stop")).count, 2);
+	assert.equal((await mcp("replay", {})).result.isError, undefined);
+	assert.deepEqual(calls, [...expected, ...expected]);
+	for (const steps of [-101, 0, 101]) {
+		await assert.rejects(cli("scroll", "0", "0", String(steps)), /Usage/);
+		assert.equal((await mcp("scroll", { x: 0, y: 0, wheel: steps })).error.code, -32602);
+	}
+	assert.equal(calls.length, 4);
+});
+
+test("Packed agent refuses ambiguous actions, unsupported metadata and missing handlers", async (t) => {
+	const studio = await packedStudio(t);
+	const mutations = [
+		p => { p.localActions.inspect = []; },
+		p => { p.localActions.unknown = []; },
+		p => { p.actions.audit = p.localActions.audit; delete p.localActions.audit; },
+		p => { p.localActions.record = []; },
+		p => { delete p.localActions.compare; },
+		p => { p.actions.unknown = []; },
+		p => { delete p.actions.screenshot; },
+		p => { p.actions.click = ["x", "x"]; },
+		p => { p.actions.click = ["x", "constructor"]; },
+		p => { p.actions.audit_devices = []; },
+		p => { p.recordable.push("text"); },
+		p => { p.recordable.push("inspect"); },
+		p => { p.recordable.push("record"); },
+		p => { p.recordModes.push("resume"); },
+		p => { p.limits.maxWheel = 1.5; },
+		p => { p.limits.maxTextBytes = 200; },
+	];
+	for (const [index, mutate] of mutations.entries()) {
+		const copy = studio + index;
+		cpSync(studio, copy, { recursive: true });
+		const file = join(copy, "protocol.json");
+		const protocol = JSON.parse(readFileSync(file, "utf8"));
+		mutate(protocol);
+		writeFileSync(file, JSON.stringify(protocol));
+		await assert.rejects(import(pathToFileURL(join(copy, "agent/agent-mcp.mjs"))), /Invalid|disagree|command budget/, String(mutate));
+	}
+});
+
 test("Agent Update rejects malformed commands and absent preview sessions", async (t) => {
 	for (const args of [["click", "-1", "3"], ["scroll", "0", "0", "0"], ["run"], ["inspect", "extra"]]) {
 		assert.throws(() => parseAction(args), /Usage/);
 	}
 	assert.deepEqual(parseAction(["scroll", "10", "20", "-2"]), { action: "scroll", x: 10, y: 20, wheel: -2 });
+	assert.deepEqual(parseAction(["scroll", "00001", "00000", "-10"]), { action: "scroll", x: 1, y: 0, wheel: -10 });
+	for (const token of ["01", "-01", "+1", "1e0", " 1", "1.0", "0x1", "1\n", 1]) {
+		assert.throws(() => parseAction(["scroll", "0", "0", token]), /Usage/);
+	}
+	assert.throws(() => parseAction(["hover", "000001", "0"]), /Usage/);
 	await assert.rejects(runAgent(project(t), ["inspect"]), /Start hula dev/);
 	await assert.rejects(runAgent(project(t), ["compare"]), /two agent/);
 });
@@ -107,7 +182,7 @@ test("CLI and MCP agree on pointer limits and nonzero wheel steps", async () => 
 		}
 	}
 	for (const wheel of [-10, 10]) {
-		const reply = await callTool("scroll", { wheel, y: 16383, x: 0 }, (_, argv) => parseAction(argv));
+		const reply = await callTool("scroll", { wheel, y: 16383, x: 0 }, (_, command) => command);
 		assert.deepEqual(JSON.parse(reply.result.content[0].text), { action: "scroll", x: 0, y: 16383, wheel });
 	}
 	for (const invalid of [{ x: -1 }, { y: 16384 }, { x: 0.5 }, { wheel: -11 }, { wheel: 0 }, { wheel: 11 }, { wheel: 1.5 }]) {
@@ -119,7 +194,7 @@ test("CLI and MCP agree on pointer limits and nonzero wheel steps", async () => 
 
 test("MCP advertises and enforces exact input arguments before dispatch", async () => {
 	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
-	for (const [action, args, expected] of [
+	for (const [action, args, argv] of [
 		["drag", { toY: 0, toX: 42, y: 2, x: 1 }, ["drag", "1", "2", "42", "0"]],
 		["key", { key: "Down" }, ["key", "Down"]],
 		["text", { text: "two words" }, ["text", "two words"]],
@@ -127,8 +202,8 @@ test("MCP advertises and enforces exact input arguments before dispatch", async 
 		const schema = tools.find((tool) => tool.name === "studio_" + action).inputSchema;
 		assert.equal(schema.additionalProperties, false);
 		assert.deepEqual(schema.required.toSorted(), Object.keys(args).sort());
-		const reply = await callTool(action, args, async (_, argv) => ({ argv }));
-		assert.deepEqual(JSON.parse(reply.result.content[0].text).argv, expected);
+		const reply = await callTool(action, args, async (_, command) => command);
+		assert.deepEqual(JSON.parse(reply.result.content[0].text), parseAction(argv));
 	}
 	for (const [action, args] of [
 		["drag", { x: 0, y: 1, toX: 2 }], ["drag", { x: 0, y: 1, toX: "2", toY: 3 }],
@@ -170,10 +245,94 @@ test("Agent Update saves two captures, compares them and never substitutes fake 
 	assert.equal(existsSync(first.png), false);
 });
 
+test("Reading capture and recording status leaves a clean project untouched", async t => {
+	const dir = project(t);
+	await assert.rejects(runAgent(dir, ["compare"]), /two agent/);
+	await assert.rejects(runAgent(dir, ["verify"]), /snapshot/);
+	assert.equal((await runAgent(dir, ["record", "status"])).active, false);
+	await runAgent(dir, ["audit"], async () => layout);
+	assert.equal(existsSync(join(dir, "node_modules")), false);
+});
+
+test("A failed screenshot preserves both saved layouts and the recording, then rotation resumes", async (t) => {
+	const dir = project(t);
+	const save = (width) => runAgent(dir, ["snapshot"], async () => ({ ...layout, width }));
+	await runAgent(dir, ["record", "start"]);
+	const first = await runAgent(dir, ["screenshot"], async () => shot);
+	const second = await save(10);
+	const compare = () => runAgent(dir, ["compare"]);
+	const before = await compare();
+	assert.deepEqual(before.images, [first.png, undefined]);
+	const folder = dirname(second.snapshot);
+	// Refuse a non-file at the spare destination without disturbing either live slot.
+	const blocked = join(folder, "capture-2.png");
+	mkdirSync(blocked);
+	await assert.rejects(runAgent(dir, ["screenshot"], async () => shot), /evidence/);
+	assert.deepEqual(await compare(), before);
+	assert.equal(existsSync(join(folder, "capture-2.json")), false);
+	rmSync(blocked, { recursive: true });
+	// A second link prevents the final atomic publish after both spare files are staged.
+	const copy = join(folder, "linked-index");
+	linkSync(join(folder, "history.json"), copy);
+	await assert.rejects(runAgent(dir, ["screenshot"], async () => shot), /Unexpected file in the Hula cache/);
+	assert.equal(existsSync(join(folder, "capture-2.json")), false);
+	assert.equal(existsSync(blocked), false);
+	assert.equal(existsSync(join(folder, "history.json.lock")), false);
+	rmSync(copy);
+	assert.deepEqual(await compare(), before);
+	await save(12);
+	assert.deepEqual((await compare()).images, [undefined, undefined]);
+	assert.equal(existsSync(first.png), false);
+	assert.equal((await runAgent(dir, ["record", "status"])).active, true);
+});
+
+test("Evidence rejects invalid slot names and rechecks the directory after a Studio reply", async t => {
+	const dir = project(t);
+	const { snapshot } = await runAgent(dir, ["snapshot"], async () => layout);
+	const folder = dirname(snapshot);
+	const index = join(folder, "history.json");
+	const original = readFileSync(index);
+	writeFileSync(index, JSON.stringify({ ...JSON.parse(original), previous: "../reload" }));
+	await assert.rejects(runAgent(dir, ["snapshot"], async () => layout), /Invalid evidence index/);
+	assert.ok(existsSync(snapshot));
+	const other = project(t);
+	await assert.rejects(runAgent(dir, ["snapshot"], async () => {
+		rmSync(folder, { recursive: true });
+		symlinkSync(other, folder, "junction");
+		return layout;
+	}), /local agent cache/);
+	assert.equal(existsSync(join(other, "history.json")), false);
+});
+
+test("Verify rejects an intervening capture instead of comparing against a different baseline", async (t) => {
+	const dir = project(t);
+	await runAgent(dir, ["snapshot"], async () => layout);
+	await assert.rejects(runAgent(dir, ["verify"], async () => {
+		await runAgent(dir, ["snapshot"], async () => ({ ...layout, nodes: [] }));
+		return layout;
+	}), /baseline changed/i);
+	const result = await runAgent(dir, ["compare"]);
+	assert.deepEqual(result.removed, ["#play"]);
+});
+
+test("Existing snapshots survive migration and missing images never produce a screenshot path", async (t) => {
+	const dir = project(t);
+	const folder = join(dir, "node_modules/.cache/hula/evidence");
+	mkdirSync(folder, { recursive: true });
+	const at = "2026-01-01T00:00:00.000Z";
+	writeFileSync(join(folder, "current.json"), JSON.stringify({ at, image: false, layout }));
+	const saved = await runAgent(dir, ["screenshot"], async () => shot);
+	const compare = () => runAgent(dir, ["compare"]);
+	assert.equal((await compare()).before, at);
+	assert.deepEqual((await compare()).images, [undefined, saved.png]);
+	rmSync(saved.png);
+	assert.deepEqual((await compare()).images, [undefined, undefined]);
+});
+
 test("Agent Update MCP exposes PNG and structured metadata with strict parameters", async () => {
 	const req = { id: 1, method: "tools/call", params: { name: "studio_screenshot" } };
 	const response = await respond(req, "unused", "test", async (_, args, request, inline) => {
-		assert.deepEqual(args, ["screenshot"]);
+		assert.deepEqual(args, { action: "screenshot" });
 		assert.equal(inline, true);
 		return { pngBase64: "YQ==", count: 1 };
 	});
@@ -317,7 +476,7 @@ test("Recording respects the local writer lock and refuses redirected cache dire
 	assert.equal(existsSync(lock), false);
 	const redirected = project(t);
 	symlinkSync(join(dir, "node_modules"), join(redirected, "node_modules"), "junction");
-	await assert.rejects(runAgent(redirected, ["record", "start"]), /local agent cache/);
+	await assert.rejects(runAgent(redirected, ["record", "start"]), /local directory for the Hula cache/);
 	assert.equal((await control("status")).active, false);
 });
 
@@ -376,8 +535,8 @@ test("CLI and MCP enforce exact recording, verification and device arguments", a
 		["record", { mode: "start" }, ["record", "start"]], ["device", { name: "tablet" }, ["device", "tablet"]],
 		["audit_devices", {}, ["audit-devices"]], ["verify", {}, ["verify"]], ["replay", {}, ["replay"]],
 	]) {
-		const call = (values) => callTool(action, values, async (_, argv) => ({ argv }));
-		assert.deepEqual(JSON.parse((await call(args)).result.content[0].text).argv, expected);
+		const call = (values) => callTool(action, values, async (_, command) => command);
+		assert.deepEqual(JSON.parse((await call(args)).result.content[0].text), parseAction(expected));
 		assert.equal((await call({ ...args, path: "other.json" })).error.code, -32602);
 		if (Object.keys(args).length) assert.equal((await call({ [Object.keys(args)[0]]: "other" })).error.code, -32602);
 	}

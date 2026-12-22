@@ -1,26 +1,25 @@
 // One opt-in sequence per project. Only store successful agent inputs, never replies or text.
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { limits, recordable } from "../protocol.mjs";
+import { evidenceDir } from "./evidence.mjs";
+import { stat, withFileLock } from "../../dev/session-files.mjs";
+import { limits, parseAction, recordable, studioActions } from "../protocol.mjs";
 
 export { devices, recordModes } from "../protocol.mjs";
+const recordingPath = cwd => join(evidenceDir(cwd), "recording.json");
 const { maxSteps, recordingMs: duration } = limits;
 
-export async function runFlow(dir, args, parse, send) {
-	const cmd = parse(args);
-	const path = join(dir, "recording.json");
-	if (cmd.action === "record") return control(path, cmd.mode, parse);
-	if (cmd.action === "replay") return replay(read(path, parse), send);
+export async function sendInput(cwd, cmd, send) {
 	if (!recordable.includes(cmd.action)) return send(cmd);
-
-	const { recording } = read(path, parse);
+	const { recording } = read(recordingPath(cwd));
 	if (!recording.until) return send(cmd);
-	const step = [...args];
+	// Keep the on-disk argv format readable by earlier CLI versions.
+	const step = [cmd.action, ...studioActions[cmd.action].map(field => String(cmd[field]))];
 	const result = await send(cmd);
-	const saved = update(path, () => {
+	const saved = update(cwd, path => {
 		// Stop or clear can run in another CLI process while Studio responds.
-		const { recording: current } = read(path, parse);
+		const { recording: current } = read(path);
 		if (current.until !== recording.until || current.id !== recording.id) return;
 		current.steps.push(step);
 		if (current.steps.length === maxSteps) current.until = 0;
@@ -29,7 +28,8 @@ export async function runFlow(dir, args, parse, send) {
 	return saved ? { ...result, recording: saved } : result;
 }
 
-async function replay({ recording, commands }, send) {
+export async function replay(cwd, send) {
+	const { recording, commands } = read(recordingPath(cwd));
 	if (recording.until) throw new Error("Stop recording before replay.");
 	if (!commands.length) throw new Error("No recorded actions to replay.");
 	let result;
@@ -43,14 +43,14 @@ async function replay({ recording, commands }, send) {
 	return { ...result, replayed: commands.length };
 }
 
-function control(path, mode, parse) {
-	if (mode === "status") return status(read(path, parse).recording);
-	return update(path, () => {
+export function record(cwd, mode) {
+	if (mode === "status") return status(read(recordingPath(cwd)).recording);
+	return update(cwd, path => {
 		if (mode === "clear") {
 			rmSync(path, { force: true });
 			return { steps: [] };
 		}
-		const { recording } = read(path, parse);
+		const { recording } = read(path);
 		if (mode === "start") {
 			if (recording.until) throw new Error("Already recording. Stop or clear the recording first.");
 			return { id: randomUUID(), until: Date.now() + duration, steps: [] };
@@ -63,8 +63,8 @@ function status(recording) {
 	return { active: !!recording.until, count: recording.steps.length, limit: maxSteps, expires: recording.until || null };
 }
 
-function read(path, parse) {
-	const info = lstatSync(path, { throwIfNoEntry: false });
+function read(path) {
+	const info = stat(path);
 	if (!info) return { recording: { steps: [] }, commands: [] };
 	try {
 		if (!info.isFile() || info.size > 4096) throw new Error();
@@ -74,7 +74,7 @@ function read(path, parse) {
 			!Array.isArray(data.steps) || data.steps.length > maxSteps) throw new Error();
 		const commands = data.steps.map((args) => {
 			if (!Array.isArray(args) || !recordable.includes(args[0])) throw new Error();
-			return parse(args);
+			return parseAction(args);
 		});
 		if (data.until <= Date.now() || commands.length === maxSteps) data.until = 0;
 		return { recording: data, commands };
@@ -84,26 +84,13 @@ function read(path, parse) {
 }
 
 // Serialize only the local read-modify-write, never a round trip to Studio.
-function update(path, change) {
+function update(cwd, change) {
+	const path = recordingPath(cwd);
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-	const lock = path + ".lock";
-	try {
-		mkdirSync(lock, { mode: 0o700 });
-	} catch (error) {
-		if (error.code !== "EEXIST") throw error;
-		throw new Error("Agent recording busy. Check record status before repeating an action.");
-	}
-	const next = join(lock, "next");
-	try {
-		const recording = change();
+	return withFileLock(path, "Agent recording busy. Check record status before repeating an action.", publish => {
+		const recording = change(path);
 		if (!recording) return;
-		if (recording.id) {
-			writeFileSync(next, JSON.stringify(recording), { flag: "wx", mode: 0o600 });
-			renameSync(next, path);
-		}
+		if (recording.id) publish(JSON.stringify(recording));
 		return status(recording);
-	} finally {
-		rmSync(next, { force: true });
-		rmdirSync(lock);
-	}
+	});
 }

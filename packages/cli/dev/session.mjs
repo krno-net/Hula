@@ -1,23 +1,18 @@
 // One dev owner per project. A stop request renames its marker. Only the owner stops its children.
 import { randomUUID } from "node:crypto";
-import { constants, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { constants, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { alive, cleanPreview, createLock, hasPreviewFiles, projectCache, signals, stat } from "./session-files.mjs";
 
-const signals = ["agents.txt", "agent-request.txt", "reload.txt", "diagnostics.txt"];
-const writers = ["agents.txt.lock", "agent-request.txt.lock"];
-const stat = (path) => lstatSync(path, { throwIfNoEntry: false });
-
-export function previewConflict(label) {
-	return new Error(`${label} already active. Close older dev and agent commands before running "bun run hula stop --stale".`);
-}
+export { previewConflict } from "./session-files.mjs";
 
 export function devStatus(cwd) {
-	const cache = devCache(cwd, false);
+	const cache = projectCache(cwd);
 	if (!cache) return { state: "stopped" };
 	const lock = join(cache, "dev.lock");
 	if (!stat(lock)) {
-		const leftover = [...signals, ...writers].some(name => stat(join(cache, name)));
+		const leftover = hasPreviewFiles(cache);
 		return { state: leftover ? "unowned preview files" : "stopped" };
 	}
 	const owner = readOwner(lock);
@@ -25,9 +20,9 @@ export function devStatus(cwd) {
 	const state = owner.file.endsWith(".stop") ? "stopping" : "running";
 	const [id, value] = readFileSync(owner.file, "utf8").split(" ");
 	const port = id === owner.id && /^[1-9]\d{0,4}$/.test(value) && Number(value) <= 65535 ? Number(value) : undefined;
-	const diagnostics = stat(join(cache, "diagnostics.txt"));
+	const diagnostics = stat(join(cache, signals.diagnostics.name));
 	const compiler = diagnostics?.isFile() ? diagnostics.size ? "errors" : "no reported errors" : undefined;
-	return { state, pid: owner.pid, port, compiler, preview: !!stat(join(cache, "reload.txt")) };
+	return { state, pid: owner.pid, port, compiler, preview: !!stat(join(cache, signals.reload.name)) };
 }
 
 export function ownDev(cwd, onStop, recover = true) {
@@ -66,7 +61,7 @@ export function ownDev(cwd, onStop, recover = true) {
 }
 
 export async function stopDev(cwd, stale) {
-	if (!stat(join(cwd, "node_modules/.cache/hula"))) return "Hula dev is already stopped.";
+	if (!projectCache(cwd)) return "Hula dev is already stopped.";
 	const session = claim(cwd);
 	if (!session.active) {
 		try {
@@ -91,19 +86,6 @@ export async function stopDev(cwd, stale) {
 	throw new Error("Hula dev did not confirm shutdown. Check the original terminal before retrying.");
 }
 
-function devCache(cwd, create) {
-	let cache = cwd;
-	for (const name of ["node_modules", ".cache", "hula"]) {
-		cache = join(cache, name);
-		if (!stat(cache)) {
-			if (!create) return;
-			mkdirSync(cache, { recursive: true });
-		}
-		if (!stat(cache)?.isDirectory()) throw new Error("Expected a local directory for the Hula cache.");
-	}
-	return cache;
-}
-
 function readOwner(lock) {
 	if (!stat(lock)?.isDirectory()) throw new Error("Invalid Hula dev lock.");
 	const entries = readdirSync(lock);
@@ -118,13 +100,13 @@ function readOwner(lock) {
 }
 
 function claim(cwd, recover = true) {
-	const cache = devCache(cwd, true);
+	const cache = projectCache(cwd, true);
 	const lock = join(cache, "dev.lock");
 	const id = randomUUID();
 	const marker = join(lock, process.pid + "." + id);
 	let recovered = false;
 	try {
-		mkdirSync(lock);
+		createLock(lock, marker);
 	} catch (error) {
 		if (error.code !== "EEXIST") throw error;
 		const owner = readOwner(lock);
@@ -134,7 +116,10 @@ function claim(cwd, recover = true) {
 		renameSync(owner.file, marker);
 		recovered = true;
 	}
+	let released = false;
 	const release = () => {
+		if (released) return;
+		released = true;
 		for (const file of [marker, marker + ".stop"]) {
 			try {
 				unlinkSync(file);
@@ -145,36 +130,5 @@ function claim(cwd, recover = true) {
 		}
 		rmdirSync(lock);
 	};
-	try {
-		if (!recovered) writeFileSync(marker, "", { flag: "wx" });
-		return { cache, id, marker, recovered, release };
-	} catch (error) {
-		release();
-		throw error;
-	}
-}
-
-function alive(pid) {
-	if (pid < 1 || pid > 2147483647) throw new Error("Invalid Hula dev owner.");
-	try {
-		process.kill(pid, 0); // Existence probe only. Never signal a PID read from disk.
-		return true;
-	} catch (error) {
-		if (error.code === "ESRCH") return false;
-		throw error;
-	}
-}
-
-function cleanPreview({ cache, recovered }, stale = false) {
-	const files = signals.map(name => join(cache, name)).filter(stat);
-	const locks = writers.map(name => join(cache, name)).filter(stat);
-	if (!files.length && !locks.length) return false;
-	if (!stale && !recovered) throw new Error("Found preview files without an owner. Stop older dev and agent commands first, then run bun run hula stop --stale.");
-	if (locks.length && !stale) throw new Error("A preview writer may still be active. Stop agent and cursor commands before using bun run hula stop --stale.");
-	if (files.some(file => !stat(file)?.isFile()) || locks.some(lock => !stat(lock)?.isDirectory() || readdirSync(lock).length)) {
-		throw new Error("Unexpected preview file or busy writer. Check node_modules/.cache/hula before retrying.");
-	}
-	for (const lock of locks) rmdirSync(lock);
-	for (const file of files) unlinkSync(file);
-	return true;
+	return { cache, id, marker, recovered, release };
 }

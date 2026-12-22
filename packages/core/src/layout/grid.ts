@@ -16,28 +16,25 @@ export function parseGridColumns(value: string | undefined): GridTemplate | unde
 	const raw = trim(value).lower();
 	if (raw === "" || raw === "none") return undefined;
 
-	const [repCount, repTrack] = raw.match("^repeat%(%s*(%d+)%s*,%s*(.+)%)$") as LuaTuple<[string?, string?]>;
-	if (repCount !== undefined && repTrack !== undefined) {
-		const n = math.max(tonumber(repCount) ?? 1, 1);
-		const fr: number[] = [];
-		for (let i = 0; i < n; i++) fr.push(1);
-		return { columns: n, fr, uniform: true };
-	}
-
-	const tracks = splitTop(raw, " ");
-	if (tracks.size() === 0) return undefined;
 	const fr: number[] = [];
-	let allEqual = true;
-	for (const track of tracks) {
-		const [n] = track.match("^(%d*%.?%d+)fr$");
-		if (n !== undefined) {
-			fr.push(tonumber(n) ?? 1);
-		} else if (track.find("1fr", 1, true)[0] !== undefined) {
-			fr.push(1);
-		} else {
-			fr.push(0);
+	for (const track of splitTop(raw, " ")) {
+		const [count, body] = track.match("^repeat%(%s*(%d+)%s*,%s*(.+)%)$");
+		const repeats = count !== undefined ? tonumber(count) : 1;
+		const weights = typeIs(body, "string") ? splitTop(body, " ").map(trackWeight) : [trackWeight(track)];
+		// Bound expansion of author-supplied repeats before allocating any copies.
+		if (repeats === undefined || repeats < 1 || weights.size() === 0 || fr.size() + repeats * weights.size() > 1024) return undefined;
+		for (let i = 0; i < repeats; i++) {
+			for (const weight of weights) fr.push(weight);
 		}
-		if (fr[fr.size() - 1] !== fr[0]) allEqual = false;
 	}
-	return { columns: tracks.size(), fr, uniform: allEqual && fr[0] > 0 };
+	if (fr.size() === 0) return undefined;
+	return { columns: fr.size(), fr, uniform: fr[0] > 0 && fr.every((weight) => weight === fr[0]) };
+}
+
+function trackWeight(track: string): number {
+	const [range] = track.match("^minmax%((.+)%)$");
+	const maximum = typeIs(range, "string") ? splitTop(range, ",")[1] : track;
+	if (maximum === undefined) return 0;
+	const [n] = trim(maximum).match("^(%d*%.?%d+)fr$");
+	return n !== undefined ? tonumber(n) ?? 0 : 0;
 }

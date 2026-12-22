@@ -1,29 +1,14 @@
 // The only thing Rojo receives is a bounded JSON StringValue. No credentials or scripts.
-import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { previewConflict } from "../../dev/session.mjs";
+import { openSignal, signals, updateSignal } from "../../dev/session-files.mjs";
 
 const states = ["looking", "editing", "loading", "done", "idle"];
 const maxBytes = 32768;
 const maxAgents = 16;
 
 export function openPresence(cwd, temp, source) {
-	if (source === true) {
-		const path = localPath(cwd);
-		mkdirSync(join(cwd, "node_modules", ".cache", "hula"), { recursive: true });
-		try {
-			writeFileSync(path, "[]", { flag: "wx" });
-		} catch (error) {
-			if (error.code !== "EEXIST") throw error;
-			throw previewConflict("Local cursors");
-		}
-		let closed = false;
-		return { path, stop() {
-			if (!closed) rmSync(path, { force: true });
-			closed = true;
-		} };
-	}
+	if (source === true) return openSignal(cwd, signals.presence, "[]");
 	const path = join(temp, "agents.txt");
 	writeFileSync(path, "[]");
 	const controller = new AbortController();
@@ -66,34 +51,16 @@ export function updateCursor(cwd, args, now = Date.now()) {
 		/[\x00-\x1f]/.test(target) || !states.includes(state) || args.length > 3) {
 		throw new Error("Usage: hula cursor <agent> <element-id|--clear> [looking|editing|loading|done|idle]");
 	}
-	const path = localPath(cwd);
-	const info = lstatSync(path, { throwIfNoEntry: false });
-	if (!info?.isFile() || info.size > maxBytes) throw new Error("Start hula dev with studioPreview.presence set to true first.");
-	const lock = path + ".lock";
-	try {
-		mkdirSync(lock);
-	} catch (error) {
-		if (error.code !== "EEXIST") throw error;
-		throw new Error("Cursor update busy. Retry, or after a crash remove the empty node_modules/.cache/hula/agents.txt.lock folder.");
-	}
-	const staging = path + "." + randomUUID();
-	try {
+	updateSignal(cwd, signals.presence, path => {
+		if (lstatSync(path).size > maxBytes) throw new Error("Oversized presence snapshot.");
 		const list = JSON.parse(readFileSync(path, "utf8"));
 		const agents = list.filter((a) => a.agentId !== agentId && a.expiresAt > now);
 		if (target !== "--clear") {
 			if (agents.length >= maxAgents) throw new Error("Too many active preview cursors.");
 			agents.push({ agentId, name: agentId, target, state, expiresAt: now + 20000 });
 		}
-		writeFileSync(staging, JSON.stringify(agents), { flag: "wx" });
-		renameSync(staging, path);
-	} finally {
-		rmSync(staging, { force: true });
-		rmdirSync(lock);
-	}
-}
-
-function localPath(cwd) {
-	return join(cwd, "node_modules", ".cache", "hula", "agents.txt");
+		return JSON.stringify(agents);
+	});
 }
 
 async function cloudSnapshot(id, signal) {

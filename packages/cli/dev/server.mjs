@@ -27,7 +27,7 @@ export async function startDev(run, cwd = process.cwd(), config = {}, setPort) {
 		await run("rbxtsc", []);
 	}
 	const port = autoPort ? await availablePort(address, preferred, true) : preferred;
-	const diagnostics = options && config.dev?.errorOverlay !== false && openDiagnostics(cwd);
+	const diagnostics = options && config.dev?.errorOverlay !== false ? openDiagnostics(cwd) : undefined;
 	let preview;
 	const close = () => {
 		try {

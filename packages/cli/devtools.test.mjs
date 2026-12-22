@@ -1,6 +1,6 @@
 // DevTools only consumes development metadata. The shipping Rojo tree stays unchanged.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -67,6 +67,54 @@ test("DevTools settings, source index and compiler errors stay in the disposable
 	assert.equal(existsSync(marker.Diagnostics.$path), false);
 	assert.equal(existsSync(marker.Sources.$path), false);
 	assert.equal(readFileSync(join(cwd, "default.project.json"), "utf8"), original);
+});
+
+test("diagnostics cleans up a failed publish and retries the same compiler error", t => {
+	const cwd = project(t);
+	const cache = join(cwd, "node_modules/.cache/hula");
+	const file = join(cache, "diagnostics.txt");
+	const stream = new PassThrough();
+	const warning = t.mock.method(console, "warn", () => {});
+	const diagnostics = openDiagnostics(cwd);
+	diagnostics.attach(stream, new PassThrough());
+	const message = "src/client/App.tsx:2 - error TS2304: Cannot find name 'App'.";
+	try {
+		// A directory at the destination prevents replacement even under elevated permissions.
+		rmSync(file);
+		mkdirSync(file);
+		stream.write(message + "\n");
+		assert.equal(warning.mock.callCount(), 1);
+		assert.deepEqual(readdirSync(cache), ["diagnostics.txt"]);
+		assert.deepEqual(readdirSync(file), []);
+		rmSync(file, { recursive: true });
+		writeFileSync(file, "");
+		stream.write("Found 1 error. Watching for file changes.\n");
+		assert.equal(readFileSync(file, "utf8"), message);
+		assert.throws(() => openDiagnostics(cwd), /already active/);
+		assert.equal(readFileSync(file, "utf8"), message);
+	} finally {
+		stream.end();
+		diagnostics.close();
+	}
+	assert.deepEqual(readdirSync(cache), []);
+});
+
+test("closing old diagnostics twice cannot remove a replacement session", t => {
+	const cwd = project(t);
+	const file = join(cwd, "node_modules/.cache/hula/diagnostics.txt");
+	const first = openDiagnostics(cwd);
+	const stream = new PassThrough();
+	first.attach(stream, new PassThrough());
+	first.close();
+	const replacement = openDiagnostics(cwd);
+	try {
+		stream.end("error TS2304: Late error\n");
+		first.close();
+		assert.equal(readFileSync(file, "utf8"), "");
+	} finally {
+		replacement.close();
+	}
+	assert.ok(!existsSync(file));
 });
 
 test("the Studio plugin check compares local builds and preserves the previous file on update", async t => {

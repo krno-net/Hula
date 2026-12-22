@@ -1,14 +1,12 @@
 // The same commands serve local agents with shell access and the stdio MCP adapter.
-import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { baseline, compareSaved, save } from "./evidence.mjs";
 import { exchange } from "../bridge/agent-bridge.mjs";
-import { runFlow } from "./agent-flows.mjs";
+import { record, replay, sendInput } from "./agent-flows.mjs";
 import { encodeImage } from "./agent-image.mjs";
-import { audit, compare, validateLayout } from "./agent-report.mjs";
-import { actions, devices, fields, limits, recordModes, validArgument } from "../protocol.mjs";
+import { audit, validateLayout } from "./agent-report.mjs";
+import { checkCoverage, devices, limits, localActions, parseAction, studioActions } from "../protocol.mjs";
 
-export { agentKeys, maxTextBytes, validText } from "../protocol.mjs";
+export { agentKeys, maxTextBytes, parseAction, validText } from "../protocol.mjs";
 
 const errors = {
 	ERR_DEVICE: "Preview device unavailable. Check the Studio plugin and active preset.",
@@ -24,41 +22,33 @@ const errors = {
 	ERR_TOO_LARGE: "The preview exceeded the inspection budget. Preview a smaller component.",
 };
 
-const usage = `Usage: hula agent setup [--print] | inspect | audit | snapshot | screenshot | compare | verify | record ${recordModes.join("|")} | replay | device ${devices.join("|")} | audit-devices | hover x y | click x y | scroll x y steps | drag x y toX toY | key KeyCodeName | text "value" | mcp`;
+const localHandlers = {
+	compare: ({ cwd }) => compareSaved(cwd),
+	record: ({ cwd, cmd }) => record(cwd, cmd.mode),
+	replay: ({ cwd, send }) => replay(cwd, send),
+	audit: inspectLocal,
+	snapshot: inspectLocal,
+	verify: inspectLocal,
+};
+checkCoverage(localActions, localHandlers, "local handlers");
 
-export function parseAction(args) {
-	const [action] = args;
-	if (typeof action !== "string" || !Object.hasOwn(actions, action)) throw new Error(usage);
-	const required = actions[action];
-	if (args.length !== required.length + 1) throw new Error(usage);
-	const command = { action };
-	for (const [index, field] of required.entries()) {
-		const schema = fields[field];
-		let value = args[index + 1];
-		if (schema.type === "integer") {
-			const format = field === "wheel" ? /^-?[1-9]\d?$/ : /^\d{1,5}$/;
-			if (typeof value !== "string" || !format.test(value)) throw new Error(usage);
-			value = Number(value);
-		}
-		if (!validArgument(schema, value)) throw new Error(usage);
-		command[field] = value;
-	}
-	return command;
+export async function runAgent(cwd, args, request, inline) {
+	return runCommand(cwd, parseAction(args), request, inline);
 }
 
-export async function runAgent(cwd, args, request = exchange, inline = false) {
-	let dir = cwd;
-	for (const part of ["node_modules", ".cache", "hula", "evidence"]) {
-		dir = join(dir, part);
-		const info = lstatSync(dir, { throwIfNoEntry: false });
-		if (info && !info.isDirectory()) throw new Error("Expected a local agent cache directory.");
-	}
-	return runFlow(dir, args, parseAction, async (cmd) => {
-		if (cmd.action === "compare") return compareSaved(dir);
-		const before = cmd.action === "verify" ? readSaved(dir, "current") : undefined;
-		const operation = ["audit", "snapshot", "verify"].includes(cmd.action) ? { action: "inspect" } : cmd;
-		const reply = await request(cwd, operation);
+export async function runCommand(cwd, cmd, request = exchange, inline = false) {
+	if (Object.hasOwn(localActions, cmd.action)) return localHandlers[cmd.action]({ cwd, cmd, query, send });
+	return sendInput(cwd, cmd, send);
+
+	async function query(cmd) {
+		if (!Object.hasOwn(studioActions, cmd.action)) throw new Error("Unknown Studio action.");
+		const reply = await request(cwd, cmd);
 		if (reply?.error) throw new Error(Object.hasOwn(errors, reply.error) ? errors[reply.error] : "Studio rejected the request.");
+		return reply;
+	}
+
+	async function send(cmd) {
+		const reply = await query(cmd);
 		if (cmd.action === "audit-devices") {
 			if (!reply || Object.keys(reply).length !== devices.length || !devices.every((name) => Object.hasOwn(reply, name))) {
 				throw new Error("Incomplete Studio device audit.");
@@ -67,60 +57,23 @@ export async function runAgent(cwd, args, request = exchange, inline = false) {
 		}
 		const layout = validateLayout(reply);
 		const report = summarize(layout);
-		if (cmd.action === "audit") return report;
-		if (before || cmd.action === "snapshot" || cmd.action === "screenshot") {
-			const image = cmd.action === "screenshot" ? encodeImage(layout.width, layout.height, reply.rgba) : undefined;
-			const saved = save(dir, layout, image);
-			if (before) return { ...report, ...saved, comparison: { before: before.at, after: saved.at, ...compare(before.layout, layout) } };
-			return { ...report, ...saved, ...(inline && image && { pngBase64: image.toString("base64") }) };
+		if (cmd.action === "screenshot") {
+			const image = encodeImage(layout.width, layout.height, reply.rgba);
+			return { ...report, ...save(cwd, layout, { image }), ...(inline && { pngBase64: image.toString("base64") }) };
 		}
 		return { ...report, ...(cmd.action === "device" && { device: cmd.name }), nodes: layout.nodes };
-	});
+	}
+}
+
+async function inspectLocal({ cwd, cmd, query }) {
+	const before = cmd.action === "verify" ? baseline(cwd) : undefined;
+	const layout = validateLayout(await query({ action: "inspect" }));
+	const report = summarize(layout);
+	if (cmd.action === "audit") return report;
+	return { ...report, ...save(cwd, layout, { before }) };
 }
 
 function summarize(layout) {
 	const { width, height, truncated, nodes } = layout;
 	return { source: "studio-dock", width, height, truncated, count: nodes.length, ...audit(layout) };
-}
-
-function save(dir, layout, image) {
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const file = (name) => join(dir, name);
-	const metadata = { at: new Date().toISOString(), image: !!image, layout };
-	const next = file(randomUUID());
-	try {
-		const data = JSON.stringify(metadata);
-		if (Buffer.byteLength(data) > limits.maxResponseBytes) throw new Error(errors.ERR_TOO_LARGE);
-		writeFileSync(next, data, { flag: "wx", mode: 0o600 });
-		if (image) writeFileSync(next + ".png", image, { flag: "wx", mode: 0o600 });
-		for (const ext of [".json", ".png"]) {
-			const current = file("current" + ext);
-			const previous = file("previous" + ext);
-			if (existsSync(current)) renameSync(current, previous);
-			else rmSync(previous, { force: true });
-		}
-		if (image) renameSync(next + ".png", file("current.png"));
-		renameSync(next, file("current.json"));
-	} finally {
-		rmSync(next, { force: true });
-		rmSync(next + ".png", { force: true });
-	}
-	return { at: metadata.at, snapshot: file("current.json"),
-		...(image && { imageSource: "studio-viewport-mirror", png: file("current.png") }) };
-}
-
-function readSaved(dir, name) {
-	const path = join(dir, name + ".json");
-	const info = lstatSync(path, { throwIfNoEntry: false });
-	if (!info?.isFile() || info.size > limits.maxResponseBytes) throw new Error(name === "previous"
-		? "Take two agent snapshots or screenshots first." : "Take an agent snapshot or screenshot first.");
-	const saved = JSON.parse(readFileSync(path, "utf8"));
-	if (typeof saved.at !== "string" || saved.at.length > 32) throw new Error("Invalid saved timestamp.");
-	return { layout: validateLayout(saved.layout), at: saved.at, png: saved.image ? join(dir, name + ".png") : undefined };
-}
-
-function compareSaved(dir) {
-	const before = readSaved(dir, "previous"), after = readSaved(dir, "current");
-	return { source: "saved-studio-layouts", before: before.at, after: after.at,
-		images: [before.png, after.png], ...compare(before.layout, after.layout) };
 }

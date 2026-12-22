@@ -1,35 +1,46 @@
 # Hula CLI and Bun initializer
 
-Command-line scaffolding, component registry, and single-file Luau bundler for Hula projects.
+Create an app, add components, sync edits with Rojo or export a Luau bundle.
 
 ## Create a project
 
-Use the GitHub release to create a project in a new or empty directory.
+Use Bun and Node.js 20 or newer. Put `rojo` on `PATH` for live sync. Start in the parent of a new or empty project folder.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.1/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.2/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
 ```
 
-Install Node.js 20+ and put Rojo on your PATH for live sync. Use `bun run build` to build a place. For a library, add `--module` to the creation command and use `bun run export`.
+- **App** · Connect the Rojo plugin in Studio. Run `bun run build` to build a place.
+- **Library** · Add `--module` to the creation command. Run `bun run export` after installation.
 
-In the source checkout, build the core and run `bun run create-hula ../my-game` from the repository root. This uses local links. Run `bun run pack:create` to build `dist/create-hula.tgz` without publishing it.
+### Work from a checkout
 
-Use [Studio preview](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md) for live client components, CSS and agent selections in Edit mode. The app template shares `src/client/App.tsx` between the game and the preview. In an existing Bun app, `bun run update:hula` updates the packages and leaves your components and `hula.json` intact.
+Build the core with `pnpm --dir packages/core build` and run `bun run create-hula ../my-game` from the repository root. This uses local links. Run `bun run pack:create` to build `dist/create-hula.tgz` without publishing it.
+
+Use [Studio preview](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md) for live client components, CSS and agent selections in Edit mode. The app template shares `src/client/App.tsx` between the game and the preview. In an existing Bun app, `bun run update:hula` updates the packages and leaves your components and `hula.json` intact. If installation stops after the package pins change, run `bun install` and check `bun run hula --version`.
 
 ## Stop a dev session
 
-In a new v0.5.1 project, run `bun run stop` in another terminal in the same project. Older projects can use `bun run hula stop` after updating the CLI. See [stop and restart](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#stop-and-restart) for the script and legacy crash recovery.
+In a new v0.5.2 project, run `bun run stop` in another terminal in the same project. Older projects can use `bun run hula stop` after updating the CLI. See [stop and restart](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#stop-and-restart) for the script and legacy crash recovery.
 
 ## Agent setup and hot reload
 
 Starting in v0.3.0, the initializer and `hula init` create an `AGENTS.md` file for coding agents. In an existing project, run `bun run hula agent setup` with the updated CLI. Existing instructions stay intact. Use `bun run hula agent setup --print` to see the text without writing files.
 
-The [app guide](scaffold/guide-app.md) covers hot reload with Rojo, the Studio plugin and visual checks. The [module guide](scaffold/guide-module.md) covers exports and testing in a host app. Setup leaves Studio access off by default. See the [Agent Update](https://github.com/krno-net/Hula/blob/main/docs/AGENT_UPDATE.md) for older CLI versions and MCP configuration.
+The [app guide](https://github.com/krno-net/Hula/blob/main/packages/cli/scaffold/guide-app.md) covers hot reload with Rojo, the Studio plugin and visual checks. The [module guide](https://github.com/krno-net/Hula/blob/main/packages/cli/scaffold/guide-module.md) covers exports and testing in a host app. Setup leaves Studio access off by default. See the [Agent Update](https://github.com/krno-net/Hula/blob/main/docs/AGENT_UPDATE.md) for older CLI versions and MCP configuration.
 
-The v0.4.0 dev server supports `hula reload full`, `hula reload client` and `hula reload part <name>`. Rebuild the local plugin when switching versions. See [Studio input and reloads](studio/README.md#input-and-reloads) before using the optional Play harness.
+### Choose a reload scope
+
+| Command | Effect |
+| --- | --- |
+| `bun run hula reload part hud` | Reset children of the named panel. |
+| `bun run hula reload client` | Remount client code while keeping shared modules. |
+| `bun run hula reload full` | Refresh the UI and dependencies. |
+
+These commands require v0.4.0 or newer. Rebuild the local plugin when switching versions. Read [Studio input and reloads](https://github.com/krno-net/Hula/blob/main/packages/cli/studio/README.md#input-and-reloads) before enabling the Play harness.
 
 ## Studio DevTools
 
@@ -37,23 +48,27 @@ Use `bun run hula doctor` to check the project, `bun run hula status` for the li
 
 ## Source layout
 
-[Commands](commands/README.md) coordinate [development sessions](dev/README.md), [scaffolding](scaffold/README.md) and [distribution](distribution/README.md). [api.mjs](api.mjs) exposes project creation and bundle export to Cloud.
+[Commands](https://github.com/krno-net/Hula/blob/main/packages/cli/commands/README.md) coordinate [development sessions](https://github.com/krno-net/Hula/blob/main/packages/cli/dev/README.md), [scaffolding](https://github.com/krno-net/Hula/blob/main/packages/cli/scaffold/README.md) and [distribution](https://github.com/krno-net/Hula/blob/main/packages/cli/distribution/README.md). [api.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/api.mjs) exposes project creation and bundle export to Cloud.
 
-| Path | What it holds |
-|---|---|
-| [hula.mjs](hula.mjs) | CLI entry point (`init`/`create`, `add`, `update`, `dev`, `stop`, `restart`, `status`, `doctor`, `reload`, `studio-plugin`, `agent`, `cursor`, `build`, `export`, `--version`) |
-| [server.mjs](dev/server.mjs) | Start the TypeScript watcher and Rojo server and close any preview session |
-| [diagnostics.mjs](dev/diagnostics.mjs) | Collect bounded compiler messages for Studio |
-| [devtools.test.mjs](devtools.test.mjs) | Verify source indexing, diagnostics and local plugin updates |
-| [session.mjs](dev/session.mjs) | Coordinate project shutdown and recover abandoned preview files |
-| [studio/](studio/README.md) | Preview settings, temporary Rojo project, local plugin and cursor feed |
-| [agent.test.mjs](agent.test.mjs) | Agent Update tests for the one-shot bridge, PNG output, audits, comparisons and MCP |
-| [studio.test.luau](studio.test.luau) | Agent validation, count limits and expiry with the Luau CLI |
-| [create-hula.mjs](create-hula.mjs) | Bun entry point, destination checks and next steps for apps and modules |
-| [pack-create.mjs](pack-create.mjs) | Build the standalone initializer from the CLI version, starter styles, licenses and shared scaffolder |
-| [create-hula.test.mjs](create-hula.test.mjs) | Run Bun against a temporary loopback registry serving only the locally packed initializer |
-| [project.mjs](scaffold/project.mjs) | Project scaffolding templates (`package.json` pinned to GitHub Release tarballs or `--local` links, `tsconfig.json`, `default.project.json`, `hula.json`, starter TSX/CSS) |
-| [updater.mjs](distribution/updater.mjs) | Semver comparison, 24h cached GitHub Releases update check, and pinned tarball project updater (`krno-net/Hula`) |
-| [bundle.mjs](distribution/bundle.mjs) | Rojo-compatible virtual tree walker emitting single-file, runtime-only, or user-chunk Luau bundles (`exportBundle`, `exportRuntimeBundle`, `exportUserAppBundle`) |
-| [cli.test.mjs](cli.test.mjs) | Unit and integration tests for `init`, `--local`, `--version`, cached update checks, and `hula update` |
-| [registry/](registry/theme.css) | Base `theme.css`, component CSS sheets (`registry/components/`), and interactive TSX components (`registry/ui/`) |
+### Project files
+
+- [hula.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/hula.mjs) dispatches commands. [create-hula.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/create-hula.mjs) starts the Bun initializer.
+- [project.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/scaffold/project.mjs) writes package pins, TypeScript settings, Rojo configuration and starter sources.
+- [pack-create.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/pack-create.mjs) packages the initializer from the checkout.
+- The [registry](https://github.com/krno-net/Hula/blob/main/packages/cli/registry/theme.css) supplies the theme, component styles and optional TSX controls.
+
+### Development and distribution
+
+- [server.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/dev/server.mjs), [session.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/dev/session.mjs) and [diagnostics.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/dev/diagnostics.mjs) coordinate Rojo, the watcher, shutdown and compiler messages.
+- [Studio preview](https://github.com/krno-net/Hula/blob/main/packages/cli/studio/README.md) owns the temporary project, local plugin and cursor feed.
+- [updater.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/distribution/updater.mjs) checks release versions and updates pins. [bundle.mjs](https://github.com/krno-net/Hula/blob/main/packages/cli/distribution/bundle.mjs) exports a single file or separate runtime and app bundles.
+
+### Tests in the source checkout
+
+| Suite | Coverage |
+| --- | --- |
+| [CLI](https://github.com/krno-net/Hula/blob/main/packages/cli/cli.test.mjs) | Creation, versions, sessions and upgrades |
+| [Initializer](https://github.com/krno-net/Hula/blob/main/packages/cli/create-hula.test.mjs) | Creation from a locally packed tarball |
+| [DevTools](https://github.com/krno-net/Hula/blob/main/packages/cli/devtools.test.mjs) | Source indexing, diagnostics and plugin updates |
+| [Agent](https://github.com/krno-net/Hula/blob/main/packages/cli/agent.test.mjs) | CLI and MCP commands, capture history, recordings and audits |
+| [Luau](https://github.com/krno-net/Hula/blob/main/packages/cli/studio.test.luau) | Agent validation, count limits and expiry |

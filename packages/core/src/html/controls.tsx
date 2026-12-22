@@ -4,6 +4,7 @@ import React, { createContext, useEffect, useRef, useState } from "@rbxts/react"
 import { createPortal } from "@rbxts/react-roblox";
 import { RunService } from "@rbxts/services";
 import { onInputChanged, onInputEnded } from "../input";
+import { selectGlyphProps, type SelectTextProps } from "../layout/layout";
 import type { ResolvedIcon } from "./icons";
 
 /** What event handlers receive, shaped like the DOM's: e.target.value, e.target.checked, e.offsetX. */
@@ -419,9 +420,7 @@ export interface OptionData {
 }
 
 export interface PopupStyle {
-	font: Font;
-	textSize: number;
-	text: Color3;
+	text: SelectTextProps;
 	background: Color3;
 	border: Color3;
 	accent: Color3;
@@ -453,6 +452,7 @@ function OptionRow({ option, selected, style, order, onPick }: {
 				: Color3.fromRGB(244, 244, 246)
 			: style.background;
 	const checkIcon = style.checkIcon;
+	const transparency = option.disabled ? 0.5 : 0;
 	return (
 		<textbutton
 			LayoutOrder={order}
@@ -488,12 +488,8 @@ function OptionRow({ option, selected, style, order, onPick }: {
 				BackgroundTransparency={1}
 				BorderSizePixel={0}
 				Text={option.label}
-				FontFace={style.font}
-				TextSize={style.textSize}
-				TextColor3={style.text}
-				TextTransparency={option.disabled ? 0.5 : 0}
-				TextXAlignment={Enum.TextXAlignment.Left}
-				TextTruncate={Enum.TextTruncate.AtEnd}
+				{...style.text}
+				TextTransparency={transparency}
 			/>
 			{selected ? (
 				checkIcon?.kind === "image" ? (
@@ -504,8 +500,8 @@ function OptionRow({ option, selected, style, order, onPick }: {
 						BackgroundTransparency={1}
 						BorderSizePixel={0}
 						Image={checkIcon.value}
-						ImageColor3={style.text}
-						ImageTransparency={option.disabled ? 0.5 : 0}
+						ImageColor3={style.text.TextColor3}
+						ImageTransparency={transparency}
 						ScaleType={Enum.ScaleType.Fit}
 					/>
 				) : (
@@ -516,12 +512,7 @@ function OptionRow({ option, selected, style, order, onPick }: {
 						BackgroundTransparency={1}
 						BorderSizePixel={0}
 						Text={checkIcon?.value ?? "√"}
-						FontFace={style.font}
-						TextSize={math.max(style.textSize - 1, 10)}
-						TextColor3={style.text}
-						TextTransparency={option.disabled ? 0.5 : 0}
-						TextXAlignment={Enum.TextXAlignment.Right}
-						TextYAlignment={Enum.TextYAlignment.Center}
+						{...selectGlyphProps(style.text, 1, transparency)}
 					/>
 				)
 			) : undefined}

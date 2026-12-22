@@ -2,6 +2,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { signalPath, signals } from "../../dev/session-files.mjs";
 import { openPresence } from "./presence.mjs";
 import { openAgent } from "./agent-bridge.mjs";
 import { devices } from "../protocol.mjs";
@@ -57,10 +58,16 @@ export function openPreview(cwd, options, diagnosticsEnabled = true) {
 	const temp = mkdtempSync(join(tmpdir(), "hula-preview-"));
 	let feed, agent, reload;
 	const close = () => {
-		reload?.stop();
-		agent?.stop();
-		feed?.stop();
+		let failure;
+		for (const channel of [reload, agent, feed]) {
+			try {
+				channel?.stop();
+			} catch (error) {
+				failure ??= error;
+			}
+		}
 		rmSync(temp, { recursive: true, force: true });
+		if (failure) throw failure;
 	};
 	try {
 		const marker = {
@@ -78,8 +85,8 @@ export function openPreview(cwd, options, diagnosticsEnabled = true) {
 		}
 		const path = join(temp, "preview.project.json");
 		reload = openReload(cwd, temp, options);
-		const diagnostics = join(cwd, "node_modules/.cache/hula/diagnostics.txt");
-		if (diagnosticsEnabled && existsSync(diagnostics)) marker.Diagnostics = { $path: diagnostics };
+		const diagnostics = diagnosticsEnabled && signalPath(cwd, signals.diagnostics);
+		if (diagnostics) marker.Diagnostics = { $path: diagnostics };
 		marker.Sources = { $path: reload.sources };
 		for (const [option, attribute] of Object.entries({ device: "Device", inspector: "Inspector", preserveState: "PreserveState", profile: "Profile" })) {
 			if (options[option] !== undefined) marker.$attributes[attribute] = options[option];

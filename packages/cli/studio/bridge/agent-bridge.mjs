@@ -1,56 +1,26 @@
 // Rojo wakes the plugin. A one-shot loopback server exchanges one command with one dock.
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { lstatSync, mkdirSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
-import { previewConflict } from "../../dev/session.mjs";
+import { openSignal, signals, signalWriter } from "../../dev/session-files.mjs";
 import { limits } from "../protocol.mjs";
 
-const requestFile = (cwd) => join(cwd, "node_modules", ".cache", "hula", "agent-request.txt");
-
 export function openAgent(cwd) {
-	const path = requestFile(cwd);
-	mkdirSync(join(cwd, "node_modules", ".cache", "hula"), { recursive: true });
-	try {
-		writeFileSync(path, "{}", { flag: "wx", mode: 0o600 });
-	} catch (error) {
-		if (error.code !== "EEXIST") throw error;
-		throw previewConflict("Agent preview");
-	}
-	let closed = false;
-	return { path, stop() {
-		if (!closed) rmSync(path, { force: true });
-		closed = true;
-	} };
+	return openSignal(cwd, signals.agent, "{}");
 }
 
 export async function exchange(cwd, command, timeout = 20000) {
-	const path = requestFile(cwd);
 	const id = randomUUID();
 	const ticket = randomUUID();
 	const route = "/hula/" + id + "/";
 	let claimed = false;
 	let receiving = false;
 	let timer;
-	const lock = path + ".lock";
-	if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) {
-		throw new Error("Start hula dev with studioPreview.agent set to true first.");
-	}
-	try {
-		mkdirSync(lock);
-	} catch (error) {
-		if (error.code !== "EEXIST") throw error;
-		throw new Error("Another agent is using this preview. After a crash remove the empty agent-request.txt.lock directory.");
-	}
 	const server = createServer({ headersTimeout: 3000, requestTimeout: 10000 });
 	server.maxConnections = 4;
 	server.setTimeout(10000, (socket) => socket.destroy());
-	const unlock = () => {
-		rmSync(join(lock, "request"), { force: true });
-		rmdirSync(lock);
-	};
-	process.once("exit", unlock);
+	const writer = signalWriter(cwd, signals.agent);
+	process.once("exit", writer.release);
 	try {
 		server.listen(0, "127.0.0.1");
 		await once(server, "listening");
@@ -87,16 +57,13 @@ export async function exchange(cwd, command, timeout = 20000) {
 					reject(new Error("Invalid or oversized Studio response."));
 				}
 			});
-			const staging = join(lock, "request");
-			writeFileSync(staging, JSON.stringify({ id, port, expires: Date.now() + timeout }), { flag: "wx", mode: 0o600 });
-			if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error("Preview closed.");
-			renameSync(staging, path);
+			writer.publish(JSON.stringify({ id, port, expires: Date.now() + timeout }));
 		});
 	} finally {
 		clearTimeout(timer);
 		server.close();
 		server.closeAllConnections();
-		process.off("exit", unlock);
-		unlock();
+		process.off("exit", writer.release);
+		writer.release();
 	}
 }

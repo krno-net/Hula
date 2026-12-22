@@ -2,27 +2,32 @@
 
 # Hula
 
-Hula is a TSX + CSS to Luau compiler and runtime for Roblox. Built on `roblox-ts` and `@rbxts/react`, it translates standard HTML/JSX markup and real CSS into native Roblox GUI instances, with built-in support for `shadcn-html` component stylesheets and behaviors.
+Build Roblox interfaces with TSX and CSS. Hula uses `roblox-ts` and `@rbxts/react` to turn HTML-like markup into native Roblox GUI objects. You can use `shadcn-html` styles and interactive components.
+
+[Create a project](#create-a-project-with-bun) · [Set up hot reload](#live-development-and-hot-reload) · [Style text](docs/TYPOGRAPHY.md) · [Browse the docs](docs/README.md)
 
 ## Live UI preview in Roblox Studio
 
 Open **Plugins → Hula → Preview** to interact with your UI in Edit mode. You can click through menus and see TSX and CSS changes through Rojo without starting a playtest or enabling `loadstring`.
 
+<details>
+<summary>Open a menu and return from the HUD (GIF)</summary>
+
 ![Hula Preview opens the Project Liminal menu in Roblox Studio. Clicking Play opens the HUD, and Menu brings the title screen back.](docs/studio-preview.gif)
 
-[Set up Studio preview](docs/STUDIO_PREVIEW.md) with Hula v0.2.1 or newer.
+</details>
 
-Hula v0.4.0 adds [dock input and UI reloads](docs/STUDIO_PREVIEW.md#reload-the-ui). Click inside Preview to test keyboard shortcuts and drag controls. Use **Reload** for a fresh UI session or reset a named panel. A separate [Play option](docs/STUDIO_PREVIEW.md#reload-during-play) runs the UI in a development harness. Keep the CLI, core and plugin on the same version.
+[Set up Studio preview](docs/STUDIO_PREVIEW.md) with v0.2.1 or newer. Keep the CLI, core and plugin on the same version.
 
-### Studio DevTools in v0.5.0
-
-[Try the Studio playground](docs/DEVTOOLS.md) to inspect a Hula element, find its TSX source, try CSS and compare layouts at mobile, tablet and desktop sizes. New projects include `bun run doctor`, `bun run status`, `bun run restart` and `bun run stop`. For an existing app, [upgrade both packages and replace the plugin](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app).
+- **Test input.** Click inside Preview to try shortcuts and drag controls.
+- **Reload the UI.** With v0.4.0 or newer, [reset a panel or the whole UI](docs/STUDIO_PREVIEW.md#reload-the-ui). The optional [Play harness](docs/STUDIO_PREVIEW.md#reload-during-play) runs separately.
+- **Inspect a layout.** Use [Studio DevTools](docs/DEVTOOLS.md) in v0.5.0 or newer to find an element’s TSX source, try CSS and compare device sizes.
 
 ### Agent Update
 
-Give an agent visual feedback from your open preview. It can inspect the live layout, flag clipped text and overlapping controls, send test clicks, and compare the results of an edit. Screenshots use a temporary copy of the UI in Studio's viewport. Access is off by default and ends when the dock closes.
+An agent can inspect the open preview, flag clipped text, send test clicks and compare layouts. Screenshots show a temporary copy in Studio’s viewport. Access is off by default and ends when the dock closes.
 
-Starting with v0.3.0, new projects include an `AGENTS.md` guide. It tells coding agents how to [set up hot reload](#live-development-and-hot-reload), open a screenshot and check the result after each change. For an existing project, [upgrade and add the guide](docs/AGENT_UPDATE.md#give-your-agent-the-project-guide). Rebuild the Studio plugin to get the Agent button.
+New projects since v0.3.0 include an `AGENTS.md` guide. For an existing app, [add the guide](docs/AGENT_UPDATE.md#give-your-agent-the-project-guide) and [connect the preview](docs/AGENT_UPDATE.md#connect-the-preview).
 
 ## Responsive layouts and gamepad controls
 
@@ -30,23 +35,35 @@ Starting with v0.3.0, new projects include an `AGENTS.md` guide. It tells coding
 
 Hula renders native Roblox GUI objects and adjusts the UI scale to the viewport height by default. Use CSS `@media` rules to change the layout at narrower widths. In Project Liminal, the buttons move from a column beside the slider to a row below it.
 
+<details>
+<summary>See the controls rearrange as the window narrows (GIF)</summary>
+
 ![The Studio preview narrows and widens. The scale slider stays centered while Finish, Reset and Back switch between a column and a row.](docs/responsive-layout.gif)
+
+</details>
 
 ### Navigate with a controller
 
-Hula buttons use Roblox's native selection and activation events. Your game defines the bindings, prompts and navigation. Here, Project Liminal shows a PS5 controller guide and lets players choose an action to remap.
+Hula buttons use Roblox’s native selection and activation events. Your game defines the bindings, prompts and navigation. Here, Project Liminal shows a PS5 controller guide and lets players choose an action to remap.
+
+<details>
+<summary>Follow the selection through the controller guide (GIF)</summary>
 
 ![The player opens Controls, switches between controller and keyboard guides, then moves the highlight through two pages of controller bindings.](docs/gamepad-controls.gif)
 
+</details>
+
 ## Highlights
 
-- **Real CSS in Roblox:** selectors including `:has()`, `:not()`, `:is()`, `:where()`, `+`, `~`, state pseudos, CSS nesting, `@layer`, `@media`, custom properties, `calc()`, `oklch()`, transitions, `@starting-style`, and `@keyframes`.
-- **Layout and UI primitives:** Flexbox (`UIListLayout` / `UIFlexItem`), grid, popovers, `<dialog>` modals with `::backdrop`, anchor positioning, `<details name>` groups, custom cursors, and zero-asset built-in icons.
-- **Deterministic mounting and live CSS updates:** `mount()` creates an isolated `ScreenGui` with `ZIndexBehavior.Sibling`, supports live `updateCss()` without unmounting, and tears down cleanly via `unmount()`.
-- **Flexible output targets:** develop live with Rojo, build `.rbxl` places, or export single-file and split (`--runtime` / `--app`) Luau bundles via `hula export`.
-- **Headless verification:** includes a headless Roblox UI emulator and benchmark suite so layout and cascade behavior can be tested without opening Studio.
+- **CSS.** Combine selectors, custom properties, nesting, media queries, transitions and keyframes. See the [supported features](docs/WEB_PARITY_SPEC.md).
+- **Layout.** Build flex and grid layouts with native Roblox objects. Add popovers, dialogs, disclosure groups and built-in icons.
+- **Live styling.** `mount()` creates a `ScreenGui`. Update styles with `updateCss()` and release the UI with `unmount()`.
+- **Output.** Sync with Rojo, build a place or export a single Luau file or separate runtime and app bundles.
+- **Testing.** Check layout and the cascade with the [headless emulator](packages/emulator/README.md).
 
-## Quick Example
+## Quick example
+
+This counter uses the [body and control sizes](docs/TYPOGRAPHY.md#choose-a-type-scale) from the typography guide.
 
 ```tsx
 import { useState } from "@rbxts/react";
@@ -62,15 +79,21 @@ const css = `
     background: #141418;
     border: 1px solid #2a2a33;
     color: #f4f4f6;
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.5;
   }
   .btn {
     padding: 8px 14px;
     border-radius: 6px;
-    background: #3b82f6;
+    background: #1d4ed8;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
     color: #ffffff;
   }
   .btn:hover {
-    background: #2563eb;
+    background: #1e40af;
   }
 `;
 
@@ -95,7 +118,7 @@ const handle = mount(<Counter />, {
 // Later: handle.updateCss([nextCss]) or handle.unmount()
 ```
 
-## Install and Quickstart
+## Install and quickstart
 
 ### Prerequisites
 
@@ -105,25 +128,34 @@ const handle = mount(<Counter />, {
 
 ### Create a project with Bun
 
-Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.5.1) to create a project in a new or empty folder.
+Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.5.2) to create a project in a new or empty folder.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.1/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.2/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
 ```
 
-For local development from a Hula checkout, run `pnpm --dir packages/core build` and `bun run create-hula ../my-game` from the repository root instead. This links the project to the local CLI and compiled core. Keep the checkout in place.
+Connect the Rojo plugin to the address printed by `bun dev`. Press **Play** in Studio to run the game.
 
-`bun dev` watches TypeScript and serves the project through Rojo. Connect the Rojo plugin in Studio and press Play to run the game. You can [stop a dev session](docs/STUDIO_PREVIEW.md#stop-and-restart) from another terminal with `bun run stop`. Use `bun run build` to create `game.rbxl`. For a reusable library, append `--module` to the creation command and use `bun run export` after installing.
+- Run `bun run stop` in another terminal to [stop the session](docs/STUDIO_PREVIEW.md#stop-and-restart).
+- Run `bun run build` to create `game.rbxl`.
+- For a reusable library, append `--module` to the creation command. Run `bun run export` after installation.
+
+**Working from source?** Run these commands from the Hula checkout. Keep it in place because the generated project links to the local CLI and compiled core.
+
+```sh
+pnpm --dir packages/core build
+bun run create-hula ../my-game
+```
 
 ### Live development and hot reload
 
-Upgrading a Bun project from v0.5.0 or earlier? Stop the dev server, run `bun run update:hula --to v0.5.1` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
+Upgrading a Bun project from v0.5.1 or earlier? Stop the dev server, run `bun run update:hula --to v0.5.2` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
 
 1. In a trusted app, set `"studioPreview": true` in `hula.json`. Preserve any custom preview settings.
-2. Run `bun run hula studio-plugin` once per plugin version. Move `HulaPreview.rbxm` to Studio's **Plugins Folder** and restart Studio.
+2. Run `bun run hula studio-plugin` once per plugin version. Move `HulaPreview.rbxm` to Studio’s **Plugins Folder** and restart Studio.
 3. Start or restart `bun dev`. Connect the Rojo plugin to the address it prints. Open **Plugins → Hula → Preview** in Edit mode. Leave `LoadStringEnabled` off.
 4. Save a label change in `src/client/App.tsx`. The dock remounts the client UI and resets its state. Edit CSS under `src/shared/styles` to see styles update independently. Use Play separately to check player data and gameplay.
 
@@ -159,58 +191,73 @@ pnpm install
 pnpm dev
 ```
 
-Or install the CLI globally once:
+For a global CLI installation, run the following once.
 
 ```sh
 pnpm add -g https://github.com/krno-net/Hula/releases/latest/download/hula-cli.tgz
 hula init my-app
 ```
 
-Every scaffolded project pins `@hula/core` and `hula` to an exact GitHub Release tag (`vX.Y.Z`) so upstream updates never break your project unexpectedly. When a newer release is published, the CLI prints a one-line notice (cached 24 hours; set `HULA_NO_UPDATE_CHECK=1` to silence) and upgrades cleanly with:
+### Update an app
+
+Release projects pin `@hula/core` and `hula` to the same GitHub tag. The CLI caches update notices for 24 hours. Set `HULA_NO_UPDATE_CHECK=1` to silence them.
 
 ```sh
-hula update --check             # check if a newer release is available
-hula update                     # bump @hula/core and hula to the latest release and install
-hula update --to v0.5.1         # pin or roll back to a specific release tag
+hula update --check      # Check for a newer release
+hula update              # Update both packages and install
+hula update --to v0.5.2  # Pin a specific release
 ```
 
 ### CLI commands
 
-From a Hula project directory (containing `hula.json`):
+Use `hula` with a global install or `bun run hula` in a Bun app. Choose either `init` or `create` to start a project. Use `--local` for a checkout. Run the remaining commands from the folder containing `hula.json`.
+
+#### Create and build
 
 ```sh
-hula init [dir]                 # scaffold a new Hula project (--module for a reusable library, --local for a repo checkout)
-hula create <dir>               # alias for hula init
-hula add theme button dialog    # copy shadcn-html CSS and React wrappers from the registry
-hula add --all                  # add every component in the registry
-hula update [--check] [--to vX.Y.Z]  # upgrade pinned @hula/core and hula release tarballs safely
-hula --version                  # print the installed CLI version
-hula dev                        # watch mode: rbxtsc -w + rojo serve
-hula stop                       # stop this project's dev session
-hula restart                    # restart the project's dev script
-hula status                     # show the active port and compiler diagnostics
-hula doctor                     # check project settings and tools
-hula studio-plugin              # build HulaPreview.rbxm with Rojo
-hula reload full                # remount the UI with fresh modules and packages
-hula reload client              # remount client code and keep the shared module cache
-hula reload part hud            # reset children of the ReloadBoundary named hud
-hula cursor Lead welcome editing # highlight the welcome element during preview
-hula agent setup                # add AGENTS.md if absent, or use --print to read the guide
-hula agent inspect              # inspect the open dock with Agent enabled
-hula agent screenshot           # save a PNG and layout for visual review
-hula agent drag 40 90 180 90    # drag between two points inside the dock
-hula agent key Return           # press and release one key
-hula agent text "Example"       # enter test text in a focused editable field
-hula agent mcp                  # serve preview tools over stdio
-hula build                      # compile and build game.rbxl via Rojo
-hula export                     # export a single-file Luau bundle
-hula export --runtime           # export the shared Hula + React runtime bundle
-hula export --app               # export a user app bundle that attaches to a runtime bundle
+hula init my-app              # Use --module for a library
+hula create my-app            # Alias for init
+hula add theme button dialog  # Copy registry styles and components
+hula add --all                # Copy the full registry
+hula --version
+hula build                    # Build game.rbxl
+hula export                   # Export a single Luau bundle
+hula export --runtime         # Export the shared Hula and React runtime
+hula export --app             # Export the app for that runtime
+```
+
+#### Run and reload
+
+```sh
+hula dev              # Watch TypeScript and serve through Rojo
+hula status           # Show port and compiler diagnostics
+hula doctor           # Check project settings and tools
+hula restart          # Restart the dev script
+hula stop             # Stop the current project
+hula studio-plugin    # Build HulaPreview.rbxm
+hula reload full      # Refresh the UI and dependencies
+hula reload client    # Reuse shared modules
+hula reload part hud  # Reset the named ReloadBoundary
+```
+
+#### Inspect a trusted preview
+
+[Connect the preview](docs/AGENT_UPDATE.md#connect-the-preview) before sending test input. A cursor can highlight an element without granting agent access.
+
+```sh
+hula cursor Lead welcome editing
+hula agent setup                # Add a guide if absent, or pass --print
+hula agent inspect
+hula agent screenshot
+hula agent drag 40 90 180 90
+hula agent key Return
+hula agent text "Example"       # Focus an editable field first
+hula agent mcp                  # Serve tools over stdio
 ```
 
 ### Publishing a new release
 
-The [release workflow](.github/workflows/release.yml) builds and tests a semver tag, then attaches `hula-core.tgz`, `hula-cli.tgz`, `create-hula.tgz` and `SHA256SUMS.txt` to the GitHub Release. All three packages use the tag version.
+The [release workflow](.github/workflows/release.yml) builds and tests a semver tag, then attaches `hula-core.tgz`, `hula-cli.tgz`, `create-hula.tgz`, `HulaPreview.rbxm` and `SHA256SUMS.txt` to the GitHub Release. All three packages use the tag version.
 
 If a tag exists but its release never started, open **Actions → Release → Run workflow** on `main`. Enter the existing tag, for example `v0.1.1`. The workflow builds that tag and refuses to overwrite a published release.
 
@@ -218,22 +265,17 @@ Publishing the initializer to npm is a separate maintainer action. Verify the re
 
 ## Packages
 
-| Package | Path | Description |
-| --- | --- | --- |
-| `@hula/core` | `packages/core` | CSS parser and cascade engine (`StyleEngine`), HTML-to-Roblox React renderer, `mount()` / `HulaProvider` / `DocumentRegistry` / `IconRegistry` / `HtmlView`, and `HULA_WEB_PARITY_SPEC`. |
-| `@hula/emulator` | [packages/emulator](packages/emulator/README.md) | Private workspace package for headless integration tests, the browser demo and Cloud snapshots. |
-| `hula` | `packages/cli` | CLI for project scaffolding, `shadcn-html` registry management (`packages/cli/registry`), Rojo dev/build workflows, and single-file or split Luau bundle export. |
-| `create-hula` | `packages/cli/create-hula.mjs` | Bun initializer packaged from the same templates as `hula init`. |
-| `@hula/cloud` | `packages/cloud` | **Strictly for local development.** Local compile server (`pnpm cloud` on `127.0.0.1:4180`), hot-reload loader, and stdio MCP server (`pnpm cloud:mcp`). Not intended or hardened for public internet exposure. |
-| Starter example | `examples/starter` | Example Roblox project demonstrating `shadcn-html` components, performance stress test, and live Rojo sync. |
+| Package | Purpose |
+| --- | --- |
+| [`@hula/core`](packages/core/src/README.md) | CSS parsing, layout, rendering and mounting |
+| [`hula`](packages/cli/README.md) | CLI, component registry, Rojo and Luau export |
+| [`create-hula`](packages/cli/create-hula.mjs) | Bun initializer using the same templates as `hula init` |
+| [`@hula/emulator`](packages/emulator/README.md) | Private host for tests, demos and Cloud snapshots |
+| [`@hula/cloud`](packages/cloud/README.md) | Local development server, loader and MCP bridge |
+| [Starter](examples/starter/README.md) | Component gallery, stress test and live Rojo sync |
 
-## Documentation and Policies
+## Documentation and policies
 
-- [Architecture](docs/ARCHITECTURE.md) explains where code belongs and how to check the package boundaries.
-- [Studio preview guide](docs/STUDIO_PREVIEW.md) covers setup, upgrading an app, highlighting an element and troubleshooting.
-- [Agent Update](docs/AGENT_UPDATE.md) covers visual feedback, privacy and the review workflow.
-- [Web-Parity Specification](docs/WEB_PARITY_SPEC.md): exact HTML tags, CSS properties, attributes, and built-in icons supported across web preview and Roblox Studio.
-- [Contributing](CONTRIBUTING.md): issue reporting guidelines and contribution terms.
-- [Security Policy](SECURITY.md): how to report security vulnerabilities privately and security scope notes.
-- [Changelog](CHANGELOG.md): release history following Keep a Changelog 1.1.0.
-- [License](LICENSE): source-available All Rights Reserved license and third-party MIT notices.
+- [Documentation index](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Web parity](docs/WEB_PARITY_SPEC.md)
+- [Studio preview](docs/STUDIO_PREVIEW.md) · [DevTools](docs/DEVTOOLS.md) · [Agent Update](docs/AGENT_UPDATE.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)

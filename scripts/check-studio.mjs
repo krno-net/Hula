@@ -2,20 +2,17 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { checkStudioProject } from "./studio-project.mjs";
 
 const studio = "packages/cli/studio";
 const project = join(studio, "plugin.project.json");
-const { tree } = JSON.parse(readFileSync(project, "utf8"));
-const paths = new Set([tree.$path, ...Object.values(tree).map(child => child.$path)]);
-if (tree.Protocol?.$path !== "protocol.json") throw new Error("Missing shared Studio protocol");
-
 const sources = readdirSync(join(studio, "plugin"), { recursive: true })
 	.filter(name => /\.luau?$/.test(name)).sort();
 if (!sources.length) throw new Error("No Studio sources found");
-for (const name of sources) {
-	const relative = "plugin/" + name.replaceAll("\\", "/");
-	if (relative !== "plugin/Play.luau" && !paths.has(relative)) throw new Error("Unmapped Studio source: " + name);
-}
+const map = execFileSync("rojo", ["sourcemap", project], { encoding: "utf8", timeout: 60000 });
+checkStudioProject(JSON.parse(map), new Map(sources.map(name => [
+	"plugin/" + name.replaceAll("\\", "/"), readFileSync(join(studio, "plugin", name), "utf8"),
+])));
 const run = (tool, args) => execFileSync(tool, args, { stdio: "inherit", timeout: 60000 });
 run("luau-compile", ["--null", ...sources.map(name => join(studio, "plugin", name))]);
 run("luau", ["packages/cli/studio.test.luau"]);

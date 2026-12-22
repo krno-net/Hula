@@ -12,25 +12,18 @@ import {
 	Folder,
 	Frame,
 	GuiObject,
-	GuiService,
+	registerEmulatorModules,
+	startEmulatorSession,
 	Instance,
-	Lighting,
-	Players,
-	ReplicatedStorage,
-	RunService,
 	ScreenGui,
-	StarterGui,
 	StringValue,
 	TextBox,
 	TextButton,
-	TweenService,
 	UserInputService,
 	Vector2,
-	Workspace,
 	advanceTasks,
 	solveRobloxTree,
 	ReactMock,
-	ReactRobloxMock,
 	act,
 	createRoot,
 	renderLiveTreeHtml,
@@ -40,66 +33,11 @@ import {
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const STYLES_DIR = path.join(ROOT_DIR, "examples/starter/src/shared/styles");
 
-const SERVICES_MOCK = { UserInputService, TweenService, RunService, GuiService, Players, ReplicatedStorage, StarterGui, Lighting, Workspace };
-
+const session = startEmulatorSession();
+process.once("exit", session.dispose);
 let coreModule: typeof import("../core/src/index");
 
-Bun.plugin({
-	name: "hula-live-emulator",
-	setup(build) {
-		build.onResolve({ filter: /^@hula\/core$/ }, () => ({
-			path: path.join(ROOT_DIR, "packages/core/src/index.ts"),
-		}));
-		build.onLoad({ filter: /packages\/core\/out\/init\.luau$/ }, () => ({
-			exports: coreModule as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onResolve({ filter: /^@rbxts\/react-roblox$/ }, () => ({
-			path: "react-roblox",
-			namespace: "hula-mock",
-		}));
-		build.onResolve({ filter: /^@rbxts\/react$/ }, () => ({
-			path: "react",
-			namespace: "hula-mock",
-		}));
-		build.onResolve({ filter: /^@rbxts\/services$/ }, () => ({
-			path: "services",
-			namespace: "hula-mock",
-		}));
-		build.onLoad({ filter: /.*/, namespace: "hula-mock" }, (args) => {
-			if (args.path === "react-roblox") return { exports: ReactRobloxMock as unknown as Record<string, unknown>, loader: "object" };
-			if (args.path === "react") return { exports: ReactMock as unknown as Record<string, unknown>, loader: "object" };
-			return { exports: SERVICES_MOCK, loader: "object" };
-		});
-		build.onLoad({ filter: /@rbxts[+/]react-roblox/ }, () => ({
-			exports: ReactRobloxMock as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /@rbxts[+/]react[^-]/ }, () => ({
-			exports: ReactMock as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /@rbxts[+/]services/ }, () => ({
-			exports: SERVICES_MOCK,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /\.tsx$/ }, async (args) => {
-			const src = await Bun.file(args.path).text();
-			const isStarter = args.path.includes("/examples/starter/");
-			const transpiler = new Bun.Transpiler({
-				loader: "tsx",
-				tsconfig: {
-					compilerOptions: {
-						jsx: "react",
-						jsxFactory: isStarter ? "Hula.createElement" : "React.createElement",
-						jsxFragmentFactory: isStarter ? "Hula.Fragment" : "React.Fragment",
-					},
-				},
-			});
-			return { contents: transpiler.transformSync(src), loader: "js" };
-		});
-	},
-});
+registerEmulatorModules(path.join(ROOT_DIR, "packages/core/src/index.ts"), () => coreModule);
 
 coreModule = await import("../core/src/index");
 const SiteMod = await import("../../examples/starter/src/client/site/Site.tsx");

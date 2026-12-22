@@ -1,33 +1,19 @@
 // Forward only bounded compiler error headings to the disposable Studio preview.
-import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { previewConflict } from "./session.mjs";
+import { openSignal, signals, updateSignal } from "./session-files.mjs";
 
 export function openDiagnostics(cwd) {
-	const cache = join(cwd, "node_modules/.cache/hula");
-	const path = join(cache, "diagnostics.txt");
-	mkdirSync(cache, { recursive: true });
-	try {
-		writeFileSync(path, "", { flag: "wx" });
-	} catch (error) {
-		if (error.code !== "EEXIST") throw error;
-		throw previewConflict("Compiler diagnostics");
-	}
-
+	const file = openSignal(cwd, signals.diagnostics, "");
+	const detach = [];
 	let errors = [];
 	let previous = "";
 	let closed = false;
 	function publish(text) {
 		if (closed || previous === text) return;
-		const staging = path + "." + randomUUID();
 		try {
-			writeFileSync(staging, text, { flag: "wx" });
-			renameSync(staging, path);
+			updateSignal(cwd, signals.diagnostics, () => text);
 			previous = text;
 		} catch {
-			rmSync(staging, { force: true });
 			console.warn("hula: cannot update preview diagnostics.");
 		}
 	}
@@ -46,18 +32,25 @@ export function openDiagnostics(cwd) {
 
 	return {
 		attach(stream, terminal) {
+			if (closed) return;
 			let partial = "";
-			stream.setEncoding("utf8");
-			stream.pipe(terminal, { end: false });
-			stream.on("data", chunk => {
+			const onData = chunk => {
 				const lines = (partial + chunk).split("\n");
 				partial = lines.pop().slice(-4096);
 				for (const value of lines) line(value);
+			};
+			stream.setEncoding("utf8");
+			stream.pipe(terminal, { end: false });
+			stream.on("data", onData);
+			detach.push(() => {
+				stream.off("data", onData);
+				stream.unpipe(terminal);
 			});
 		},
 		close() {
 			closed = true;
-			rmSync(path, { force: true });
+			for (const stop of detach.splice(0)) stop();
+			file.stop();
 		},
 	};
 }

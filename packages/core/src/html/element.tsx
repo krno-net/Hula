@@ -5,7 +5,7 @@ import type { El } from "../css/selector";
 import { parseNumber, trim, type LenContext } from "../css/values";
 import { parseCornerRadii } from "../layout/corners";
 import {
-	alignment,
+	allowsTextWrap,
 	assignProps,
 	automatic,
 	colorOf,
@@ -13,6 +13,7 @@ import {
 	computeBoxSize,
 	contentText,
 	halfLeading,
+	labelProps,
 	length,
 	listLayout,
 	modalPlacement,
@@ -22,9 +23,7 @@ import {
 	px,
 	resolveChildLayout,
 	resolveHostClassName,
-	TEXT_X,
-	textAlignment,
-	textProps,
+	textPaint,
 	transformText,
 	type Layout,
 	type PaintKind,
@@ -387,21 +386,24 @@ function TextRun({ text, order }: { text: string; order: number }) {
 	const doc = useContext(DocumentContext)!;
 	const parent = useContext(ParentContext)!;
 	const c = parent.computed;
-	const fill = parent.layout === "block";
-	const wrap = fill && prop(c, "white-space") !== "nowrap" && prop(c, "white-space") !== "pre";
+	const fill = !parent.autoWidth && (parent.layout === "block" || (parent.layout === "column" && parent.stretch));
+	// A horizontal run shares the row with siblings. Let it shrink without claiming the entire width.
+	const canShrink = !parent.autoWidth && !parent.grid && (parent.layout === "inline" || parent.layout === "row") && !allowsTextWrap(c);
+	const label = labelProps(c, doc, fill || canShrink);
 	const [shown, rich] = decorateText(transformText(c, text), prop(c, "text-decoration-line"));
 	return (
 		<textlabel
-			{...textProps(c, doc, 1)}
+			{...label}
+			{...textPaint(c, 1)}
 			Text={shown}
 			RichText={rich}
 			BackgroundTransparency={1}
 			Size={new UDim2(fill ? 1 : 0, 0, 0, 0)}
 			AutomaticSize={fill ? Enum.AutomaticSize.Y : Enum.AutomaticSize.XY}
-			TextWrapped={wrap}
-			TextXAlignment={TEXT_X[alignment(prop(c, "text-align")) ?? "start"]}
 			LayoutOrder={order}
-		/>
+		>
+			{canShrink && label.TextTruncate === Enum.TextTruncate.AtEnd ? <uiflexitem FlexMode={Enum.UIFlexMode.Shrink} /> : undefined}
+		</textlabel>
 	);
 }
 
@@ -1034,17 +1036,10 @@ function renderElement(given: Props) {
 	}
 	if (modal || isRange) assignProps(instanceProps, { Active: true });
 	if (hasText) {
-		const wrap =
-			(!autoX || length(c, "max-width", ctx) !== undefined) &&
-			prop(c, "white-space") !== "nowrap" &&
-			prop(c, "white-space") !== "pre";
+		const constrained = !autoX || length(c, "max-width", ctx)?.pct === 0;
 		const pushRight = parent.layout === "row" && prop(c, "margin-left") === "auto";
-		const truncate = prop(c, "text-overflow") === "ellipsis" ? Enum.TextTruncate.AtEnd : Enum.TextTruncate.None;
-		assignProps(instanceProps, textProps(c, doc, opacity), {
-			TextXAlignment: isCheckable || svgIcon !== undefined ? Enum.TextXAlignment.Center : pushRight ? Enum.TextXAlignment.Right : textAlignment(c, display),
-			TextWrapped: wrap,
-			TextTruncate: truncate,
-		});
+		const align = isCheckable || svgIcon !== undefined ? Enum.TextXAlignment.Center : pushRight ? Enum.TextXAlignment.Right : undefined;
+		assignProps(instanceProps, labelProps(c, doc, constrained, display, align));
 	}
 	assignProps(instanceProps, paintOf(c, kind));
 	if (bgGradient !== undefined && !exiting) {

@@ -1,52 +1,25 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import {
+	registerEmulatorModules,
+	startEmulatorSession,
 	Frame,
-	Lighting,
-	Players,
-	ReplicatedStorage,
-	RunService,
 	ScrollingFrame,
-	StarterGui,
-	TweenService,
 	UserInputService,
 	Vector2,
-	Workspace,
 	advanceTasks,
 	resetRobloxRuntime,
-	ReactMock,
-	ReactRobloxMock,
 } from "../../emulator/index";
 
 import type { Computed } from "../src/css/cascade";
 import type { El } from "../src/css/selector";
 import type { Handle } from "../src/html/behaviors";
 
-Bun.plugin({
-	name: "hula-parser-cleanup-test",
-	setup(build) {
-		build.onLoad({ filter: /@rbxts[+/]react-roblox/ }, () => ({
-			exports: ReactRobloxMock as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /@rbxts[+/]react[^-]/ }, () => ({
-			exports: ReactMock as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-		build.onLoad({ filter: /@rbxts[+/]services/ }, () => ({
-			exports: {
-				UserInputService,
-				TweenService,
-				RunService,
-				Players,
-				ReplicatedStorage,
-				StarterGui,
-				Lighting,
-				Workspace,
-			} as unknown as Record<string, unknown>,
-			loader: "object",
-		}));
-	},
-});
+const session = startEmulatorSession();
+afterAll(session.dispose);
+
+registerEmulatorModules(fileURLToPath(new URL("../src/index.ts", import.meta.url)), () => coreModule);
+const coreModule = await import("../src/index");
 
 const { parseHtml } = await import("../src/html/parseHtml");
 const { StyleEngine } = await import("../src/css/cascade");
