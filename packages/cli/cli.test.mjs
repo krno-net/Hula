@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createProject } from "./scaffold.mjs";
 import { startDev } from "./dev.mjs";
 import { openPreview, previewOptions } from "./studio/preview.mjs";
+import { isolatedModule, requestReload } from "./studio/reload.mjs";
 import { openPresence, updateCursor } from "./studio/presence.mjs";
 import {
 	applyReleaseToPackageJson,
@@ -31,7 +32,8 @@ const initializer = join(cliDir, "create-hula.mjs");
 test("Studio preview is opt-in and only accepts app modules and local presence sources", () => {
 	assert.equal(previewOptions({}), undefined);
 	assert.equal(previewOptions({ studioPreview: false }), undefined);
-	assert.deepEqual(previewOptions({ studioPreview: true }), { entry: "App", styles: "styles", presence: true, agent: false });
+	assert.deepEqual(previewOptions({ studioPreview: true }), { entry: "App", styles: "styles", presence: true, agent: false, play: false });
+	assert.throws(() => previewOptions({ studioPreview: { play: "yes" } }), /boolean/);
 	assert.throws(() => previewOptions({ studioPreview: { agent: "yes" } }), /boolean/);
 	assert.throws(() => previewOptions({ mode: "module", studioPreview: true }), /needs an app/);
 	for (const studioPreview of [null, [], "yes", { typo: true }, { entry: "../server" }, { presence: "https://example.org" }]) {
@@ -61,6 +63,8 @@ test("Studio preview serves the app through a disposable project and cleans up o
 		assert.equal(tree.$path, project);
 		assert.deepEqual(read(tree.$path).syncRules, [{ pattern: "*.css", use: "text" }]);
 		const marker = tree.ServerStorage.HulaPreview;
+		assert.ok(existsSync(join(marker.Live.Client.$path, "screens/Home.luau")));
+		assert.ok(marker.Live.Revision.$path.endsWith("reload.txt"));
 		assert.equal(marker.AgentRequest, undefined);
 		assert.deepEqual(marker.$attributes, { Entry: "screens/Home", Styles: "styles" });
 		assert.equal(marker.$properties.Archivable, false);
@@ -91,6 +95,77 @@ test("Studio preview serves the app through a disposable project and cleans up o
 	original.tree.ServerStorage.HulaPreview = { $className: "Folder" };
 	writeFileSync(project, JSON.stringify(original));
 	assert.throws(() => openPreview(dir, options), /already in use/);
+});
+
+test("Reload isolates compiler imports, changes scope and keeps Play out of normal projects", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "hula-reload-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	createProject(dir, { registryDir });
+	const read = (file) => readFileSync(file, "utf8");
+	const original = read(join(dir, "default.project.json"));
+	const header = 'local TS = require(game:GetService("ReplicatedStorage"):WaitForChild("rbxts_include"):WaitForChild("RuntimeLib"))';
+	const body = '-- Compiled with roblox-ts v3.0.0\n' + header + '\nreturn {App = function() end}';
+	assert.equal(isolatedModule(body), body.replace(header, "local TS = _G[script]"));
+	assert.equal(isolatedModule("return [["+header+"]]"), "return [["+header+"]]");
+	assert.throws(() => isolatedModule("local TS = require(other)"), /Unsupported/);
+	mkdirSync(join(dir, "out/client"), { recursive: true });
+	mkdirSync(join(dir, "out/shared"), { recursive: true });
+	const app = join(dir, "out/client/App.luau");
+	const main = join(dir, "out/client/main.client.luau");
+	writeFileSync(app, body);
+	writeFileSync(join(dir, "out/client/Labels.json"), '{"title":"Menu"}');
+	writeFileSync(join(dir, "out/shared/Colors.json"), '{"accent":"blue"}');
+	writeFileSync(join(dir, "out/shared/Colors.meta.json"), '{}');
+	const options = previewOptions({studioPreview:{play:true, agent:true}});
+	assert.throws(() => openPreview(dir, options), /main.client/);
+	writeFileSync(main, "print('normal startup')");
+	const preview = openPreview(dir, options);
+	try {
+		const { tree } = JSON.parse(read(preview.path));
+		const live = tree.ReplicatedStorage.HulaLive;
+		assert.ok(tree.ServerStorage.HulaPreview.AgentRequest);
+		assert.equal(live.AgentRequest, undefined);
+		assert.equal(live.Agents, undefined);
+		assert.match(read(join(tree.StarterPlayer.StarterPlayerScripts.TS.$path, "main.client.luau")), /IsStudio\(\)/);
+		assert.equal(read(main), "print('normal startup')");
+		assert.equal(existsSync(join(live.Client.$path, "main.client.luau")), false);
+		assert.equal(read(join(live.Client.$path, "App.luau")), isolatedModule(body));
+		assert.equal(read(join(live.Client.$path, "Labels.json")), '{"title":"Menu"}');
+		assert.equal(read(join(live.Shared.$path, "Colors.json")), '{"accent":"blue"}');
+		assert.equal(existsSync(join(live.Shared.$path, "Colors.meta.json")), false);
+		assert.equal(read(app), body);
+		assert.equal(read(join(dir, "default.project.json")), original);
+		assert.throws(() => requestReload(dir, ["unknown"]), /Usage/);
+		const revision = () => read(live.Revision.$path);
+		assert.throws(() => requestReload(dir, ["part", "../unknown"]), /Usage/);
+		requestReload(dir, ["part", "hud"]);
+		assert.match(revision(), /^part:hud:/);
+		requestReload(dir, ["client"]);
+		assert.match(revision(), /^client:/);
+		requestReload(dir, []);
+		assert.match(revision(), /^full:/);
+		const next = async (change) => {
+			const before = revision();
+			change();
+			for (let i = 0; i < 50 && revision() === before; i++) await new Promise(resolve => setTimeout(resolve, 50));
+			assert.notEqual(revision(), before);
+			return revision();
+		};
+		assert.match(await next(() => writeFileSync(app, body + "\n-- new")), /^client:/);
+		const errors = t.mock.method(console, "error", () => {});
+		writeFileSync(app, "local TS = require(other)");
+		writeFileSync(join(dir, "out/shared/Colors.json"), '{"accent":"green"}');
+		for (let i = 0; i < 50 && !errors.mock.callCount(); i++) await new Promise(resolve => setTimeout(resolve, 50));
+		assert.match(errors.mock.calls[0].arguments.join(" "), /Unsupported roblox-ts/);
+		assert.equal(read(join(live.Shared.$path, "Colors.json")), '{"accent":"green"}');
+		assert.match(await next(() => writeFileSync(app, body)), /^full:/);
+		assert.match(await next(() => writeFileSync(join(dir, "out/shared/Data.luau"), "return {}")), /^full:/);
+		assert.match(await next(() => rmSync(app)), /^client:/);
+		assert.equal(existsSync(join(live.Client.$path, "App.luau")), false);
+	} finally {
+		preview.close();
+	}
+	assert.throws(() => requestReload(dir, []), /Start hula dev/);
 });
 
 test("Studio preview relays only presence fields, expires the snapshot and cancels polling", async (t) => {

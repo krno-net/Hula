@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openPresence } from "./presence.mjs";
 import { openAgent } from "./agent-bridge.mjs";
+import { openReload, playTree } from "./reload.mjs";
 
 export function previewOptions(config) {
 	const value = config.studioPreview;
@@ -11,10 +12,11 @@ export function previewOptions(config) {
 	if (config.mode === "module") throw new Error("studioPreview needs an app with a client component.");
 	const options = value === true ? {} : value;
 	if (!options || typeof options !== "object" || Array.isArray(options) ||
-		Object.keys(options).some((k) => !["entry", "presence", "agent"].includes(k))) {
-		throw new Error("studioPreview must be a boolean or an object with entry, presence and agent.");
+		Object.keys(options).some((k) => !["entry", "presence", "agent", "play"].includes(k))) {
+		throw new Error("studioPreview must be a boolean or an object with entry, presence, agent and play.");
 	}
 	const { entry = "App", presence = true, agent = false } = options;
+	if (options.play !== undefined && typeof options.play !== "boolean") throw new Error("studioPreview.play must be a boolean.");
 	if (typeof agent !== "boolean") throw new Error("studioPreview.agent must be a boolean.");
 	const styles = config.styles ?? "shared/styles";
 	const validPath = (path) => typeof path === "string" && path.length <= 160 && /^[\w-]+(?:\/[\w-]+)*$/.test(path);
@@ -24,7 +26,7 @@ export function previewOptions(config) {
 	if (typeof presence !== "boolean" && (typeof presence !== "string" || !/^[\w-]{1,64}$/.test(presence))) {
 		throw new Error("studioPreview.presence must be a boolean or a local Hula Cloud project ID.");
 	}
-	return { entry, styles: styles.slice("shared/".length), presence, agent };
+	return { entry, styles: styles.slice("shared/".length), presence, agent, play: options.play ?? false };
 }
 
 export function openPreview(cwd, options) {
@@ -45,8 +47,9 @@ export function openPreview(cwd, options) {
 	const service = ["ServerStorage", "ServerScriptService"].find((name) => !tree[name]);
 	if (!service) throw new Error("Studio preview needs either ServerStorage or ServerScriptService free in the Rojo project.");
 	const temp = mkdtempSync(join(tmpdir(), "hula-preview-"));
-	let feed, agent;
+	let feed, agent, reload;
 	const close = () => {
+		reload?.stop();
 		agent?.stop();
 		feed?.stop();
 		rmSync(temp, { recursive: true, force: true });
@@ -66,8 +69,16 @@ export function openPreview(cwd, options) {
 			marker.AgentRequest = { $path: agent.path };
 		}
 		const path = join(temp, "preview.project.json");
-		const overlay = { $path: projectPath, [service]: { HulaPreview: marker } };
-		writeFileSync(path, JSON.stringify({ ...settings, tree: overlay }));
+		reload = openReload(cwd, temp, options);
+		let overlay;
+		if (options.play) {
+			overlay = playTree(tree, cwd, reload);
+			overlay[service] = { $className: service, HulaPreview: marker };
+		} else {
+			marker.Live = reload.live;
+			overlay = { $path: projectPath, [service]: { HulaPreview: marker } };
+		}
+		writeFileSync(path, JSON.stringify({ ...settings, ...(options.play && { syncRules, globIgnorePaths }), tree: overlay }));
 		return { path, close };
 	} catch (error) {
 		close();

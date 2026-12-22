@@ -26,6 +26,8 @@ export class DocumentRegistry {
 
 	/** Controls by id, so <label for="id"> can activate them. */
 	readonly controls = new Map<string, () => void>();
+	/** Explicitly named UI subtrees that can remount without resetting their siblings. */
+	readonly reloadParts = new Map<string, () => void>();
 	/** Radio buttons by name: each listener hears which value of the group was picked. */
 	readonly radios = new Map<string, Set<(value: string) => void>>();
 	/** Dialogs, popovers and details by id, for popovertarget, commandfor and shadcn-html's dialog triggers. */
@@ -88,6 +90,7 @@ export class DocumentRegistry {
 		this.presence.dispose();
 		this.blur.dispose();
 		this.controls.clear();
+		this.reloadParts.clear();
 		this.radios.clear();
 		this.openers.clear();
 		this.invokers.clear();

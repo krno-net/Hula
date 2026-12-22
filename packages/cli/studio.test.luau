@@ -66,3 +66,42 @@ buffer.writeu8(pixels, 0, 255)
 assert(not pcall(Capture.extract, pixels, 2, 1))
 assert(not pcall(Capture.extract, buffer.create(0), 2, 1))
 print("Studio capture boundary and pixel extraction passed")
+
+local Input = require("./studio/Input")
+local released, disconnected = {}, 0
+local tracker = Input.tracker(function(input, processed)
+	table.insert(released, { input, processed })
+end)
+local drag, key = {}, {}
+tracker.begin("left", drag, false).connection = {
+	Disconnect = function() disconnected += 1 end,
+}
+tracker.begin("K", key, true)
+assert(tracker.held("K") and tracker.held("left"))
+tracker.finish("left", {}) -- a stale release cannot end the current drag
+assert(#released == 0)
+tracker.finish("left", drag)
+tracker.finish("left", drag)
+assert(#released == 1 and disconnected == 1 and not tracker.held("left"))
+tracker.clear()
+tracker.clear()
+assert(#released == 2 and released[2][2] and not tracker.held("K"))
+local real = { InputBegan = "game", name = "real" }
+function real:Read() return self.name end
+local source = { began = "dock", held = tracker.held, mouse = function() return 23 end, focused = function() return "box" end }
+local proxy = Input.service(real, function() return source end)
+assert(proxy.InputBegan == "dock" and real.InputBegan == "game" and proxy:Read() == "real")
+tracker.begin("K", key, false)
+assert(proxy:IsKeyDown("K") and proxy:GetMouseLocation() == 23 and proxy:GetFocusedTextBox() == "box")
+source = { began = "fresh" }
+assert(proxy.InputBegan == "fresh")
+local Reload = require("./studio/Reload")
+assert(Reload.scope(nil, "client") == "client")
+assert(Reload.scope("full", "client") == "full")
+assert(Reload.scope("client", "full") == "full")
+local resets = 0
+local view = { document = { reloadParts = { hud = function() resets += 1 end } } }
+assert(Reload.resetPart(view, "hud") and not Reload.resetPart(view, "menu"))
+view.dirty = true
+assert(not Reload.resetPart(view, "hud") and resets == 1)
+print("Dock input cleanup, service routing and reload priority passed")

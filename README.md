@@ -12,6 +12,8 @@ Open **Plugins → Hula → Preview** to interact with your UI in Edit mode. You
 
 [Set up Studio preview](docs/STUDIO_PREVIEW.md) with Hula v0.2.1 or newer.
 
+Hula v0.4.0 adds [dock input and UI reloads](docs/STUDIO_PREVIEW.md#reload-the-ui). Click inside Preview to test keyboard shortcuts and drag controls. Use **Reload** for a fresh UI session or reset a named panel. A separate [Play option](docs/STUDIO_PREVIEW.md#reload-during-play) runs the UI in a development harness. Use the matching v0.4.0 CLI, core and plugin.
+
 ### Agent Update
 
 Give an agent visual feedback from your open preview. It can inspect the live layout, flag clipped text and overlapping controls, send test clicks, and compare the results of an edit. Screenshots use a temporary copy of the UI in Studio's viewport. Access is off by default and ends when the dock closes.
@@ -85,10 +87,10 @@ const handle = mount(<Counter />, {
 
 ### Create a project with Bun
 
-Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.3.0) to create a project in a new or empty folder.
+Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.4.0) to create a project in a new or empty folder.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.3.0/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.4.0/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
@@ -100,12 +102,14 @@ For local development from a Hula checkout, run `pnpm --dir packages/core build`
 
 ### Live development and hot reload
 
-Using a v0.1.1 or v0.2.0 project? [Upgrade the app and split out its UI component](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) first. The updater preserves your source files.
+Upgrading a Bun project from v0.3.0 or earlier? Stop the dev server, run `bun run update:hula --to v0.4.0` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
 
 1. In a trusted app, set `"studioPreview": true` in `hula.json`. Preserve any custom preview settings.
 2. Run `bun run hula studio-plugin` once per plugin version. Move `HulaPreview.rbxm` to Studio's **Plugins Folder** and restart Studio.
 3. Start or restart `bun dev`. Connect the Rojo plugin to the address it prints. Open **Plugins → Hula → Preview** in Edit mode. Leave `LoadStringEnabled` off.
 4. Save a label change in `src/client/App.tsx`. The dock remounts the client UI and resets its state. Edit CSS under `src/shared/styles` to see styles update independently. Use Play separately to check player data and gameplay.
+
+For a stale preview, click **Reload** in the Hula toolbar or run `bun run hula reload full` in another terminal. [Choose a reload scope](docs/STUDIO_PREVIEW.md#reload-the-ui) to reset a single panel or just the client. The experimental [Play option](docs/STUDIO_PREVIEW.md#reload-during-play) replaces normal client startup for UI testing. Leave it off when testing game initialization.
 
 Try `bun run hula cursor Lead welcome editing` in another terminal to highlight the starter card. For inspection, screenshots and input, [connect an agent with the CLI or MCP](docs/AGENT_UPDATE.md#connect-the-preview). The [Hula Cloud loader](docs/AGENT_UPDATE.md#hula-cloud-hot-reload) is a separate option for projects that already use `loadstring`.
 
@@ -128,7 +132,7 @@ Connect the Rojo plugin in Roblox Studio (default port `34872`) and press Play. 
 
 ### Start a new project (from GitHub Releases)
 
-Once a release is available, you can also run the CLI directly from GitHub.
+You can also run the CLI directly from GitHub.
 
 ```sh
 npx -y -p https://github.com/krno-net/Hula/releases/latest/download/hula-cli.tgz hula init my-app
@@ -149,7 +153,7 @@ Every scaffolded project pins `@hula/core` and `hula` to an exact GitHub Release
 ```sh
 hula update --check             # check if a newer release is available
 hula update                     # bump @hula/core and hula to the latest release and install
-hula update --to v0.2.1         # pin or roll back to a specific release tag
+hula update --to v0.4.0         # pin or roll back to a specific release tag
 ```
 
 ### CLI commands
@@ -165,10 +169,16 @@ hula update [--check] [--to vX.Y.Z]  # upgrade pinned @hula/core and hula releas
 hula --version                  # print the installed CLI version
 hula dev                        # watch mode: rbxtsc -w + rojo serve
 hula studio-plugin              # build HulaPreview.rbxm with Rojo
+hula reload full                # remount the UI with fresh modules and packages
+hula reload client              # remount client code and keep the shared module cache
+hula reload part hud            # reset children of the ReloadBoundary named hud
 hula cursor Lead welcome editing # highlight the welcome element during preview
 hula agent setup                # add AGENTS.md if absent, or use --print to read the guide
 hula agent inspect              # inspect the open dock with Agent enabled
 hula agent screenshot           # save a PNG and layout for visual review
+hula agent drag 40 90 180 90    # drag between two points inside the dock
+hula agent key Return           # press and release one key
+hula agent text "Example"       # enter test text in a focused editable field
 hula agent mcp                  # serve preview tools over stdio
 hula build                      # compile and build game.rbxl via Rojo
 hula export                     # export a single-file Luau bundle

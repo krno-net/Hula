@@ -18,6 +18,7 @@ import {
 	Instance,
 	Lighting,
 	Players,
+	RBXScriptSignal,
 	ReplicatedStorage,
 	RunService,
 	ScreenGui,
@@ -898,6 +899,79 @@ describe("Headless Full-App Integration: StressTest (120 buttons + 24 churn card
 		expect(submittedUrl).toContain("http://frogfind.com/?");
 		expect(submittedUrl).toContain("q=roblox");
 		expect(submittedUrl).toContain("kl=us-en");
+	});
+
+	test("Dock input follows a fast slider drag, ignores gameplay events and detaches on release", () => {
+		const began = new RBXScriptSignal();
+		const changed = new RBXScriptSignal();
+		const ended = new RBXScriptSignal();
+		const box = new TextBox("Search");
+		const source = {
+			began, changed, ended, focused: () => box, mouse: () => new Vector2(17, 25),
+			held: (key: unknown) => key === Enum.KeyCode.LeftControl,
+		};
+		const unbind = coreModule.bindPreviewInput(source as unknown as Parameters<typeof coreModule.bindPreviewInput>[0]);
+		let doc: InstanceType<typeof coreModule.DocumentRegistry> | undefined;
+		const values: string[] = [];
+		const handle = coreModule.mount(() => coreModule.Hula.createElement("input", {
+			type: "range", id: "volume", min: 0, max: 100, style: "width: 200px; height: 24px",
+			onChange: (event: { target: { value: string } }) => values.push(event.target.value),
+		}), {
+			parent: new Folder("MockPlayerGui") as unknown as Instance,
+			onDocument: (current) => { doc = current; },
+		});
+		try {
+			expect(coreModule.getMouseLocation().X).toBe(17);
+			expect(coreModule.isCtrlDown()).toBe(true);
+			expect(coreModule.getFocusedTextBox()).toBe(box);
+			let processed = false;
+			const keyboard = coreModule.onInputBegan((_, handled) => { processed = handled; });
+			began.Fire({ KeyCode: Enum.KeyCode.K }, true);
+			expect(processed).toBe(true);
+			keyboard.Disconnect();
+			solveRobloxTree(handle.screenGui as unknown as ScreenGui, 1280, 720, 4);
+			const slider = doc!.presence.getTarget("volume") as unknown as GuiObject;
+			const pointer = (kind: unknown, fraction: number) => ({
+				UserInputType: kind, Position: { X: slider.AbsolutePosition.X + slider.AbsoluteSize.X * fraction },
+			});
+			const down = pointer(Enum.UserInputType.MouseButton1, 0.1);
+			act(() => {
+				slider.InputBegan.Fire(down as never);
+				UserInputService.InputChanged.Fire(pointer(Enum.UserInputType.MouseMovement, 0.3) as never, false);
+				changed.Fire(pointer(Enum.UserInputType.MouseMovement, 0.8), false);
+				ended.Fire(down, false);
+				changed.Fire(pointer(Enum.UserInputType.MouseMovement, 0.9), false);
+			});
+			expect(values).toEqual(["10", "80"]);
+		} finally {
+			act(() => handle.unmount());
+			unbind();
+		}
+		expect(coreModule.isCtrlDown()).toBe(false);
+	});
+
+	test("ReloadBoundary remounts just one named subtree and releases the registration", () => {
+		const { Hula, ReloadBoundary, mount } = coreModule;
+		const mounts = { hud: 0, menu: 0 };
+		let doc: InstanceType<typeof coreModule.DocumentRegistry> | undefined;
+		const Panel = ({ name }: { name: keyof typeof mounts }) => {
+			ReactMock.useEffect(() => { mounts[name]++; }, []);
+			return Hula.createElement("span", {}, name);
+		};
+		const panel = (name: keyof typeof mounts) =>
+			Hula.createElement(ReloadBoundary, { name, key: name }, Hula.createElement(Panel, { name }));
+		const handle = mount(() => Hula.createElement("div", {}, panel("hud"), panel("menu")), {
+			parent: new Folder("MockPlayerGui") as unknown as Instance,
+			onDocument: (current) => { doc = current; },
+		});
+		try {
+			expect(mounts).toEqual({ hud: 1, menu: 1 });
+			act(() => doc!.reloadParts.get("hud")!());
+			expect(mounts).toEqual({ hud: 2, menu: 1 });
+		} finally {
+			act(() => handle.unmount());
+		}
+		expect(doc!.reloadParts.has("hud")).toBe(false);
 	});
 
 	test("Host APIs: mount() + reactive updateCss() + deterministic unmount() + enableZoom=false + HULA_WEB_PARITY_SPEC", () => {

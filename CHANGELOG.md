@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Studio input and hot reload
+
+Upgrade the CLI and core together and replace the local Studio plugin. [Follow the upgrade steps](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app).
+
+- [Studio input and reloads](docs/STUDIO_PREVIEW.md#reload-the-ui) add dock-local keyboard and drag handling, full and client reloads, named panel resets and an experimental Play option. During Studio Play this option launches the named App in place of normal client startup.
+- Agent commands support drag, individual keys and bounded test text in focused preview fields.
+
 ## [0.3.0] - 2026-12-21
 
 ### Agent Update

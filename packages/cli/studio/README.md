@@ -12,11 +12,11 @@ Preview the same `App` that runs in the game in a resizable Studio dock. This fe
 3. In the app's `hula.json`, set `studioPreview` to `true`. Keep your other settings.
 4. Run `bun dev`. Connect the Rojo plugin to the server it prints. In Edit mode, click **Plugins → Hula → Preview**. Check Studio's Output if loading fails.
 
-Edit `src/client/App.tsx` to change the component. Client module edits remount the app and reset React state. Hula watches CSS under `src/shared/styles` separately. Restart Studio after changing cached shared code or runtime dependencies. Close the dock to unmount. Stop the dev command before switching projects.
+Edit `src/client/App.tsx` to change the component. Client module edits remount the app and reset React state. Hula watches CSS under `src/shared/styles` separately. Shared module edits refresh the runtime. Use **Reload** in the toolbar or `bun run hula reload full` to request a fresh UI session. Close the dock to unmount. Stop the dev command before switching projects.
 
 ## Existing apps
 
-Follow the [migration guide for v0.1.1 and v0.2.0](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) to upgrade the packages. Check `bun run hula --version` for v0.2.1 or newer. Add target IDs to older components before using the example cursors.
+Follow the [migration guide for v0.1.1 and v0.2.0](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) to upgrade the packages. Check `bun run hula --version` for v0.4.0 or newer before using the latest input and reload controls. Replace older plugins after upgrading. Add target IDs to older components before using the example cursors.
 
 Move the UI function and its imports into `src/client/App.tsx` and export it as `export function App()`. Import it with `import { App } from "./App"` in `main.client.tsx`. Keep the player lookup, ScreenGui, portal and provider there. The dock supplies a dark HulaProvider with global zoom shortcuts disabled. The component and its imports must work without a local player.
 
@@ -29,6 +29,10 @@ For another entry, use an object instead of `true`. This example previews the na
   "studioPreview": { "entry": "screens/Home", "presence": true }
 }
 ```
+
+## Input and reloads
+
+[Input.luau](Input.luau) forwards dock-local events, keyboard state, pointer position and TextBox focus. [reload.mjs](reload.mjs) prepares isolated, temporary ModuleScripts and forwards change signals through Rojo. [Reload.luau](Reload.luau) owns the mounted tree and its module cache. [Play.luau](Play.luau) mounts the same App in PlayerGui only when the development project opts into Play reload. See [setup, commands and limitations](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#reload-the-ui).
 
 ## Show a selection
 
@@ -55,6 +59,8 @@ Set `"agent": true` inside the `studioPreview` object, rebuild the plugin, resta
 [agent.mjs](agent.mjs) handles CLI commands and saved evidence. [agent-mcp.mjs](agent-mcp.mjs) exposes them over stdio. [agent-bridge.mjs](agent-bridge.mjs) coordinates one request through Rojo and localhost with [Agent.luau](Agent.luau). [Inspect.luau](Inspect.luau) reads the dock tree. [Capture.luau](Capture.luau) guards the mirrored viewport region. [agent-image.mjs](agent-image.mjs) encodes PNGs and [agent-report.mjs](agent-report.mjs) validates, audits and compares layouts.
 
 ## How it works
+
+The temporary module tree includes client and shared Luau modules and ordinary JSON imports. When a client sync fails after a shared edit, the next successful sync still requests a full reload.
 
 [preview.mjs](preview.mjs) references the existing `default.project.json` from a temporary Rojo project. It needs one unmapped service, either ServerStorage or ServerScriptService, for a non-archivable HulaPreview folder. [presence.mjs](presence.mjs) supplies the optional JSON StringValue. The normal build and export use the original project. The dock does not insert a permanent GUI into StarterGui.
 

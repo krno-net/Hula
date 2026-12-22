@@ -102,6 +102,25 @@ export function useHulaDocument(): DocumentRegistry | undefined {
 	return useContext(DocumentContext);
 }
 
+/** Reset only this subtree's local React state when the preview requests its name. */
+export function ReloadBoundary({ name, children }: { name: string; children?: HtmlNode }) {
+	const doc = useHulaDocument();
+	const [generation, setGeneration] = useState(0);
+	useEffect(() => {
+		if (!doc) return;
+		if (doc.reloadParts.has(name)) {
+			warn(`[Hula] Duplicate ReloadBoundary name: ${name}`);
+			return;
+		}
+		const reset = () => setGeneration((n) => n + 1);
+		doc.reloadParts.set(name, reset);
+		return () => {
+			if (doc.reloadParts.get(name) === reset) doc.reloadParts.delete(name);
+		};
+	}, [doc, name]);
+	return Hula.createElement(React.Fragment, { key: tostring(generation) }, children);
+}
+
 /** The root of a Hula document: loads the stylesheets and plays the part of <html>. */
 export function HulaProvider({
 	styles,

@@ -30,6 +30,56 @@ test("Agent Update rejects malformed commands and absent preview sessions", asyn
 	await assert.rejects(runAgent(project(t), ["compare"]), /two agent/);
 });
 
+test("Agent input accepts bounded drag, key and text commands that fit the ticketed claim", async () => {
+	for (const [args, expected] of [
+		[["drag", "0", "1", "16383", "3"], { action: "drag", x: 0, y: 1, toX: 16383, toY: 3 }],
+		[["key", "Return"], { action: "key", key: "Return" }],
+		[["key", "K"], { action: "key", key: "K" }],
+		[["text", "🌿".repeat(20)], { action: "text", text: "🌿".repeat(20) }],
+		[["text", '"'.repeat(80)], { action: "text", text: '"'.repeat(80) }],
+	]) {
+		const report = await runAgent("unused", args, async (_, cmd) => {
+			assert.deepEqual(cmd, expected);
+			assert.ok(Buffer.byteLength(JSON.stringify({ ...cmd, ticket: "0".repeat(36) })) <= 256);
+			return layout;
+		});
+		assert.equal(report.count, 1);
+	}
+	await assert.rejects(runAgent("unused", ["text", "test"], async () => ({ error: "ERR_FOCUS" })), /editable text box/);
+	for (const args of [
+		["drag", "0", "0", "1"], ["drag", "0", "0", "-1", "3"], ["drag", "0", "0", "1", "16384"],
+		["drag", "1.5", "0", "1", "2"], ["drag", "0", "0", "1", "2", "3"], ["drag", "0", "0", 1, "2"],
+		["key", "LeftControl"], ["key", "F1"], ["key", "return"], ["key", "Tab", "Space"],
+		["text"], ["text", ""], ["text", "a", "b"], ["text", "a\nb"], ["text", "\x7f"], ["text", "\u0085"],
+		["text", "\u2028"], ["text", "\ud800"], ["text", "é".repeat(41)], ["text", "a".repeat(81)],
+	]) assert.throws(() => parseAction(args), /Usage/);
+});
+
+test("MCP advertises and enforces exact input arguments before dispatch", async () => {
+	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
+	const call = (action, args, run) => respond({
+		id: 2, method: "tools/call", params: { name: "studio_" + action, arguments: args },
+	}, "unused", "test", run);
+	for (const [action, args, expected] of [
+		["drag", { toY: 0, toX: 42, y: 2, x: 1 }, ["drag", "1", "2", "42", "0"]],
+		["key", { key: "Down" }, ["key", "Down"]],
+		["text", { text: "two words" }, ["text", "two words"]],
+	]) {
+		const schema = tools.find((tool) => tool.name === "studio_" + action).inputSchema;
+		assert.equal(schema.additionalProperties, false);
+		assert.deepEqual(schema.required.toSorted(), Object.keys(args).sort());
+		const reply = await call(action, args, async (_, argv) => ({ argv }));
+		assert.deepEqual(JSON.parse(reply.result.content[0].text).argv, expected);
+	}
+	for (const [action, args] of [
+		["drag", { x: 0, y: 1, toX: 2 }], ["drag", { x: 0, y: 1, toX: "2", toY: 3 }],
+		["drag", { x: 0, y: 1, toX: 2, toY: 16384 }], ["drag", { x: -1, y: 1, toX: 2, toY: 3 }],
+		["key", { key: "LeftAlt" }], ["key", { key: "Tab", repeat: 2 }], ["key", { key: ["Tab"] }],
+		["text", { text: 1 }], ["text", { text: "" }], ["text", { text: "\0" }], ["text", { text: "🌿".repeat(21) }],
+		["scroll", { x: 1, y: 2, wheel: 0 }], ["inspect", null],
+	]) assert.equal((await call(action, args, assert.fail)).error.code, -32602);
+});
+
 test("Agent Update validates reports, detects clipping, overlap and text risks", () => {
 	assert.equal(audit(validateLayout(layout)).issueCount, 0);
 	for (const node of [{ parent: 1 }, { x: Infinity }, { text: "a".repeat(641) }, { script: true }]) {

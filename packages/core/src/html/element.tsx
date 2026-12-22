@@ -1094,7 +1094,8 @@ function renderElement(given: Props) {
 			InputBegan: (_: GuiObject, input: InputObject) => {
 				const t = input.UserInputType;
 				if (!disabled && (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch)) {
-					textBoxRef.current?.CaptureFocus();
+					const box = textBoxRef.current;
+					if (box && !box.IsFocused()) box.CaptureFocus();
 				}
 				rightClick(input);
 			},

@@ -14,6 +14,8 @@ export async function startDev(run, cwd = process.cwd(), config = {}) {
 	if (preview) {
 		process.once("exit", preview.close);
 		console.log("Studio preview enabled. Connect Rojo, then click Plugins > Hula > Preview in a trusted place.");
+		console.log("Run hula reload client to remount the UI or hula reload full to refresh shared modules and packages.");
+		if (options.play) console.log("Studio Play reload uses App instead of main.client startup. Use a disposable test place.");
 	}
 	try {
 		await Promise.all([run("rbxtsc", ["-w"]), run("rojo", preview ? ["serve", preview.path] : ["serve"])]);

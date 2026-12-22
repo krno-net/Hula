@@ -7,7 +7,7 @@ Command-line scaffolding, component registry, and single-file Luau bundler for H
 Use the GitHub release to create a project in a new or empty directory.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.3.0/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.4.0/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
@@ -25,11 +25,13 @@ Starting in v0.3.0, the initializer and `hula init` create an `AGENTS.md` file f
 
 The [app guide](guide-app.md) covers hot reload with Rojo, the Studio plugin and visual checks. The [module guide](guide-module.md) covers exports and testing in a host app. Setup leaves Studio access off by default. See the [Agent Update](https://github.com/krno-net/Hula/blob/main/docs/AGENT_UPDATE.md) for older CLI versions and MCP configuration.
 
+The v0.4.0 dev server supports `hula reload full`, `hula reload client` and `hula reload part <name>`. Rebuild the local plugin when switching versions. See [Studio input and reloads](studio/README.md#input-and-reloads) before using the optional Play harness.
+
 ## Source layout
 
 | Path | What it holds |
 |---|---|
-| [hula.mjs](hula.mjs) | CLI entry point (`init`/`create`, `add`, `update`, `dev`, `studio-plugin`, `agent`, `cursor`, `build`, `export`, `--version`) |
+| [hula.mjs](hula.mjs) | CLI entry point (`init`/`create`, `add`, `update`, `dev`, `reload`, `studio-plugin`, `agent`, `cursor`, `build`, `export`, `--version`) |
 | [dev.mjs](dev.mjs) | Start the TypeScript watcher and Rojo server and close any preview session |
 | [studio/](studio/README.md) | Preview settings, temporary Rojo project, local plugin and cursor feed |
 | [agent.test.mjs](agent.test.mjs) | Agent Update tests for the one-shot bridge, PNG output, audits, comparisons and MCP |

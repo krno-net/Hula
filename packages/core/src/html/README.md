@@ -11,7 +11,7 @@ Translates HTML elements, interactive semantics, CSS layout, motion, visuals, an
 | [layout.ts](layout.ts) | Pure CSS-to-Roblox style readers, typography, sizing invariants, grid/flex layout, border analysis, placement, and paint helpers |
 | [elements/hooks.ts](elements/hooks.ts) | Cohesive React hooks for behavior registrations, light-dismiss/anchor tracking, exit transitions, host subscriptions, and keyframe plans |
 | [elements/parts.tsx](elements/parts.tsx) | JSX builders for strokes, TextBox shell, range slider, progress/meter fill, select dropdown, and margin/portal wrappers |
-| [controls.tsx](controls.tsx) | Native control primitives (`RangeParts`, `SelectPopup`, `ModalLayer`, list markers, rich text decoration, `HulaEvent`) |
+| [controls.tsx](controls.tsx) | Native controls, including pointer capture and cleanup for range sliders, select popups, modals, list markers and `HulaEvent` |
 | [behaviors.ts](behaviors.ts) | Declarative HTML/ARIA behaviors (tabs, toggle groups, menus, accordions, sidebars, context menus, document-owned tooltip timers) |
 | [popover.ts](popover.ts) | Anchor and pointer placement math plus invoker attribute parsing |
 | [motion.ts](motion.ts) | Bounded transition parser (`transitionCache`), `useAnimated` tween driver, `@keyframes` runner, and CSS transforms |

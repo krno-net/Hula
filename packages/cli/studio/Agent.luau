@@ -4,6 +4,14 @@ local Capture = require(script.Parent.Capture)
 local http = game:GetService("HttpService")
 local Agent = {}
 
+local fields = {
+	inspect = {}, screenshot = {},
+	hover = { "x", "y" }, click = { "x", "y" }, scroll = { "x", "y", "wheel" },
+	drag = { "x", "y", "toX", "toY" }, key = { "key" }, text = { "text" },
+}
+local keys = { "Tab", "Return", "Escape", "Space", "Backspace", "Delete",
+	"Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown" }
+
 local function post(url, data)
 	local response = http:RequestAsync({
 		Url = url, Method = "POST", Headers = { ["Content-Type"] = "application/json" },
@@ -17,31 +25,86 @@ local function integer(n, low, high)
 	return type(n) == "number" and n % 1 == 0 and n >= low and n <= high
 end
 
-local function interact(widget, cmd)
+local function pointInside(size, x, y)
+	assert(integer(x, 0, math.min(size.X - 1, 16383)) and integer(y, 0, math.min(size.Y - 1, 16383)), "ERR_BOUNDS")
+	return Vector2.new(x, y)
+end
+
+local function validateInput(cmd, size)
+	if cmd.action == "key" then
+		assert(type(cmd.key) == "string" and (cmd.key:match("^[A-Z]$") or table.find(keys, cmd.key)), "ERR_COMMAND")
+	elseif cmd.action == "text" then
+		local text = cmd.text
+		assert(type(text) == "string" and #text > 0 and #text <= 80 and utf8.len(text), "ERR_COMMAND")
+		for _, code in utf8.codes(text) do
+			assert(code >= 32 and (code < 127 or code > 159) and code ~= 0x2028 and code ~= 0x2029, "ERR_COMMAND")
+		end
+	else
+		local point = pointInside(size, cmd.x, cmd.y)
+		if cmd.action == "drag" then
+			return point, pointInside(size, cmd.toX, cmd.toY)
+		elseif cmd.action == "scroll" then
+			assert(integer(cmd.wheel, -10, 10) and cmd.wheel ~= 0, "ERR_BOUNDS")
+		end
+		return point
+	end
+end
+
+local function release(held)
+	if not held.up then return end
+	local up = held.up
+	held.up = nil
+	if not pcall(up) then up() end
+end
+
+local function interact(view, widget, cmd, live, held)
 	local size = widget.AbsoluteSize
-	assert(integer(cmd.x, 0, size.X - 1) and integer(cmd.y, 0, size.Y - 1), "ERR_BOUNDS")
+	local point, destination = validateInput(cmd, size)
 	local input = game:GetService("UserInputService"):CreateVirtualInput(widget)
 	assert(input, "ERR_INPUT")
-	local point = Vector2.new(cmd.x, cmd.y)
-	input:SendMousePosition(point)
-	if cmd.action == "click" then
-		input:SendMouseButton(point, Enum.UserInputType.MouseButton1, true)
-		input:SendMouseButton(point, Enum.UserInputType.MouseButton1, false)
-	elseif cmd.action == "scroll" then
-		assert(integer(cmd.wheel, -10, 10) and cmd.wheel ~= 0, "ERR_BOUNDS")
-		input:SendPointerAction(point, { Wheel = cmd.wheel })
+	if cmd.action == "text" then
+		local box = view.input and view.input.focused()
+		assert(box and box:IsA("TextBox") and box:IsDescendantOf(view.host)
+			and box.TextEditable and box:IsFocused(), "ERR_FOCUS")
+		input:SendTextInput(cmd.text)
+	elseif cmd.action == "key" then
+		local key = Enum.KeyCode[cmd.key]
+		input:SendKey(true, key, false)
+		held.up = function() input:SendKey(false, key, false) end
+	else
+		input:SendMousePosition(point)
+		assert(live() and widget.AbsoluteSize == size, "ERR_CHANGED")
+		if cmd.action == "scroll" then
+			input:SendPointerAction(point, { Wheel = cmd.wheel })
+		elseif cmd.action == "click" or destination then
+			local button = Enum.UserInputType.MouseButton1
+			input:SendMouseButton(point, button, true)
+			held.up = function() input:SendMouseButton(point, button, false) end
+		end
+		if destination then
+			local start = point
+			for step = 1, 8 do
+				task.wait()
+				assert(live() and widget.AbsoluteSize == size, "ERR_CHANGED")
+				local nextPoint = start:Lerp(destination, step / 8)
+				input:SendMousePosition(nextPoint)
+				point = nextPoint
+			end
+		end
 	end
+	release(held)
 	task.wait(0.2)
 end
 
-local function execute(view, widget, cmd, live)
+local function execute(view, widget, cmd, live, held)
 	assert(live(), "ERR_CHANGED")
 	local action = cmd.action
-	if action == "hover" or action == "click" or action == "scroll" then
-		interact(widget, cmd)
-	else
-		assert(action == "inspect" or action == "screenshot", "ERR_COMMAND")
+	local allowed = fields[action]
+	assert(allowed, "ERR_COMMAND")
+	for field in cmd do
+		assert(field == "ticket" or field == "action" or table.find(allowed, field), "ERR_COMMAND")
 	end
+	if #allowed > 0 then interact(view, widget, cmd, live, held) end
 	assert(live() and view.document, "ERR_CHANGED")
 	local report = Inspect.read(view.host, view.document.presence)
 	if action == "screenshot" then
@@ -54,6 +117,7 @@ end
 
 function Agent.bind(marker, widget, current)
 	local closed, busy, last = false, false, nil
+	local held = {}
 	local changed
 	local function receive(value)
 		if closed or busy or #value > 256 then return end
@@ -75,8 +139,9 @@ function Agent.bind(marker, widget, current)
 			assert(#raw <= 256, "ERR_COMMAND")
 			local cmd = http:JSONDecode(raw)
 			assert(type(cmd.ticket) == "string" and #cmd.ticket == 36 and cmd.ticket:match("^[%x%-]+$"), "ERR_COMMAND")
-			local success, result = pcall(execute, view, widget, cmd, live)
+			local success, result = pcall(execute, view, widget, cmd, live, held)
 			if not success then
+				pcall(release, held)
 				local code = tostring(result):match("ERR_[A-Z_]+")
 				result = { error = code or (cmd.action == "screenshot" and "ERR_CAPTURE_UNAVAILABLE" or "ERR_INPUT") }
 			end
@@ -98,6 +163,7 @@ function Agent.bind(marker, widget, current)
 	connect()
 	return function()
 		closed = true
+		pcall(release, held)
 		added:Disconnect()
 		removed:Disconnect()
 		if changed then changed:Disconnect() end

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hula init [dir] [--module] [--local] [--tag vX.Y.Z] | hula add <theme|component...> | hula update [--check] [--to vX.Y.Z] | hula dev | hula build | hula export | hula --version
+// hula init [dir] [--module] [--local] [--tag vX.Y.Z] | hula add <theme|component...> | hula update [--check] [--to vX.Y.Z] | hula dev | hula reload [full|client|part <name>] | hula build | hula export | hula --version
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,6 +8,7 @@ import { exportBundle, exportRuntimeBundle, exportUserAppBundle } from "./bundle
 import { startDev } from "./dev.mjs";
 import { updateCursor } from "./studio/presence.mjs";
 import { runAgent } from "./studio/agent.mjs";
+import { requestReload } from "./studio/reload.mjs";
 import { createProject, installGuide, projectGuide } from "./scaffold.mjs";
 import { checkForUpdateNotice, updateProject } from "./updater.mjs";
 
@@ -119,7 +120,7 @@ function positionalArgs(list, valueFlags) {
 }
 
 const updateNoticePromise =
-	command && !["update", "version", "--version", "-v", "cursor", "agent", "studio-plugin"].includes(command)
+	command && !["update", "version", "--version", "-v", "cursor", "agent", "studio-plugin", "reload"].includes(command)
 		? checkForUpdateNotice({ currentVersion: cliVersion })
 		: Promise.resolve(null);
 
@@ -224,6 +225,10 @@ try {
 				await serve(process.cwd(), cliVersion);
 			} else console.log(JSON.stringify(await runAgent(process.cwd(), args), null, 2));
 			break;
+		case "reload":
+			requestReload(process.cwd(), args);
+			console.log(`Requested ${args.join(" ") || "full"} UI reload through Rojo.`);
+			break;
 		case "cursor":
 			updateCursor(process.cwd(), args);
 			break;
@@ -262,7 +267,7 @@ try {
 		}
 		default:
 			fail(
-				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula studio-plugin | hula agent setup [--print] | hula agent <command> | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
+				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula reload [full|client|part <name>] | hula studio-plugin | hula agent setup [--print] | hula agent <command> | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
 			);
 	}
 } catch (e) {

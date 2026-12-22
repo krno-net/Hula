@@ -2,6 +2,8 @@
 	"name": "HulaPreview",
 	"tree": {
 		"$path": "plugin.server.luau",
+		"Input": { "$path": "Input.luau" },
+		"Reload": { "$path": "Reload.luau" },
 		"Agent": { "$path": "Agent.luau" },
 		"Inspect": { "$path": "Inspect.luau" },
 		"Capture": { "$path": "Capture.luau" },

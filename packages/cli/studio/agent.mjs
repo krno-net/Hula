@@ -6,10 +6,16 @@ import { exchange } from "./agent-bridge.mjs";
 import { encodeImage } from "./agent-image.mjs";
 import { audit, compare, validateLayout } from "./agent-report.mjs";
 
+export const agentKeys = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Tab", "Return", "Escape", "Space", "Backspace", "Delete",
+	"Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown"];
+// Even if every byte needs JSON escaping, the ticketed command must fit in 256 bytes.
+export const maxTextBytes = 80;
+
 const errors = {
 	ERR_CHANGED: "Preview changed or is still loading. Wait for the dock to settle and retry.",
-	ERR_BOUNDS: "Use a point inside the dock and a nonzero scroll amount from -10 to 10.",
+	ERR_BOUNDS: "Keep both coordinates inside the dock. Scroll steps must be nonzero and between -10 and 10.",
 	ERR_INPUT: "Studio could not send test input to the preview window.",
+	ERR_FOCUS: "Focus an editable text box in the preview first.",
 	ERR_CAPTURE_PERMISSION: "Allow screenshot capture in Studio, then retry.",
 	ERR_CAPTURE_SIZE: "Shrink the dock below the viewport dimensions and two million pixels.",
 	ERR_CAPTURE_GUARD: "Studio did not capture the full preview boundary. No screenshot was saved.",
@@ -18,15 +24,29 @@ const errors = {
 };
 
 export function parseAction(args) {
-	const [action, x, y, wheel] = args;
+	const [action, value] = args;
 	if (args.length === 1 && ["inspect", "snapshot", "audit", "compare", "screenshot"].includes(action)) return { action };
-	const coordinate = (n) => /^\d{1,5}$/.test(n) && Number(n) < 16384;
+	if (args.length === 2 && action === "key" && agentKeys.includes(value)) return { action, key: value };
+	if (args.length === 2 && action === "text" && validText(value)) return { action, text: value };
+	const [, x, y, toX, toY] = args;
+	const coordinate = (n) => typeof n === "string" && /^\d{1,5}$/.test(n) && Number(n) < 16384;
 	if (coordinate(x) && coordinate(y)) {
 		const point = { action, x: Number(x), y: Number(y) };
 		if (args.length === 3 && ["hover", "click"].includes(action)) return point;
-		if (args.length === 4 && action === "scroll" && /^-?([1-9]|10)$/.test(wheel)) return { ...point, wheel: Number(wheel) };
+		if (args.length === 4 && action === "scroll") {
+			const wheel = args[3];
+			if (typeof wheel === "string" && /^-?([1-9]|10)$/.test(wheel)) return { ...point, wheel: Number(wheel) };
+		}
+		if (args.length === 5 && action === "drag" && coordinate(toX) && coordinate(toY)) {
+			return { ...point, toX: Number(toX), toY: Number(toY) };
+		}
 	}
-	throw new Error("Usage: hula agent setup [--print] | inspect | audit | snapshot | screenshot | compare | hover x y | click x y | scroll x y steps | mcp");
+	throw new Error("Usage: hula agent setup [--print] | inspect | audit | snapshot | screenshot | compare | hover x y | click x y | scroll x y steps | drag x y toX toY | key KeyCodeName | text \"value\" | mcp");
+}
+
+export function validText(value) {
+	return typeof value === "string" && value.length > 0 && value.length <= maxTextBytes &&
+		Buffer.byteLength(value) <= maxTextBytes && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(value);
 }
 
 export async function runAgent(cwd, args, request = exchange, inline = false) {

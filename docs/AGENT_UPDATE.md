@@ -1,6 +1,6 @@
 # Agent Update
 
-Use the CLI or MCP to review the UI running in Hula Preview. You can measure a button, click it and see whether the next screen fits. Use the CLI and Studio plugin from v0.3.0 or newer. The v0.2.1 release only has the original preview.
+Use the CLI or MCP to review the UI running in Hula Preview. You can measure a button, click it and see whether the next screen fits. The original Agent tools require v0.3.0. For drag, key, text and UI reloads, [upgrade the CLI, core and Studio plugin](STUDIO_PREVIEW.md#upgrade-an-existing-app) to v0.4.0 or newer.
 
 > [!WARNING]
 > Only enable Agent for trusted projects and tools. Local clients can see visible labels, inspect the preview and trigger real app callbacks. Anyone sharing the Rojo session may see the request signal. Keep private data out of the preview and use test data for actions that change game state.
@@ -9,7 +9,7 @@ Use the CLI or MCP to review the UI running in Hula Preview. You can measure a b
 
 The Bun initializer and `hula init` add `AGENTS.md` to new projects. The [app guide](../packages/cli/guide-app.md) covers Rojo, hot reload and visual checks. The [module guide](../packages/cli/guide-module.md) covers exports and testing in a host app. Agents that read this file get the instructions when they open the project. For other tools, attach the guide as project context.
 
-For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.3.0` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
+For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.4.0` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
 
 | CLI available | Command |
 |---|---|
@@ -38,7 +38,7 @@ For an existing app pinned to v0.2.1 next to a Hula checkout, substitute `bun ru
 
 ## Check hot reload
 
-Keep the dev server running. Save a visible change to a label in `src/client/App.tsx` and wait for a clean compile. Check that the label changed in Preview or in a fresh `agent inspect` result. Client edits reset UI state. Return to the same screen and change an existing CSS rule under `src/shared/styles`. Verify the style changed in the dock. For stale output, check the [Studio troubleshooting steps](STUDIO_PREVIEW.md#troubleshooting). Use a separate Play session for player-dependent behavior.
+Keep the dev server running. Save a visible change to a label in `src/client/App.tsx` and wait for a clean compile. Check that the label changed in Preview or in a fresh `agent inspect` result. Client edits reset UI state. Return to the same screen and change an existing CSS rule under `src/shared/styles`. Verify the style changed in the dock. For stale output, [choose a reload scope](STUDIO_PREVIEW.md#reload-the-ui) and confirm that the new state appears. A CLI reload request alone does not confirm that Studio received it. Use a separate Play session for player-dependent behavior.
 
 ## Review an edit
 
@@ -52,7 +52,12 @@ Keep the dev server running. Save a visible change to a label in `src/client/App
 bun run hula agent hover 160 100
 bun run hula agent click 160 100
 bun run hula agent scroll 160 100 -2
+bun run hula agent drag 100 80 220 80
+bun run hula agent key Return
+bun run hula agent text "Example"
 ```
+
+The last three commands require v0.4.0 or newer. Use a real slider's bounds for a drag. Focus an editable preview text box before sending text. Use single-line test data only, up to 80 UTF-8 bytes. Avoid secrets because shell history and tool logs can retain commands. Supported single keys include A through Z, Tab, Return, Escape, Space, Backspace, Delete, arrows, Home, End, PageUp and PageDown. Test modifier shortcuts manually in the focused dock.
 
 These example coordinates are in pixels. Use the actual dock bounds from your app. Wheel steps range from -10 to 10, excluding zero. Negative steps scroll down. Input uses [VirtualInput](https://create.roblox.com/docs/reference/engine/classes/VirtualInput) targeted at the dock. A successful input request means Studio accepted the input. Verify the effect separately.
 
@@ -69,6 +74,9 @@ Start a stdio server with the app directory as its working directory. Set the ex
 | `studio_compare` | Compare the last two saved layouts and report paths to available images |
 | `studio_hover`, `studio_click` | Send integer `x` and `y`, then read the updated dock |
 | `studio_scroll` | Send integer `x`, `y` and `wheel`, then read the updated dock |
+| `studio_drag` | Drag from `x`, `y` to `toX`, `toY` inside the dock |
+| `studio_key` | Send one allowed `key` and release it |
+| `studio_text` | Enter plain `text` in the focused editable preview field |
 
 ## Hula Cloud hot reload
 

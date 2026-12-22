@@ -1,6 +1,6 @@
 // Project-scoped MCP server over stdio. No paths, URLs or project IDs from the caller.
 import { once } from "node:events";
-import { runAgent } from "./agent.mjs";
+import { agentKeys, maxTextBytes, runAgent, validText } from "./agent.mjs";
 
 const descriptions = {
 	inspect: "Read live Studio dock positions, dimensions, text, colors, fonts, clipping and targets in pixels.",
@@ -11,11 +11,17 @@ const descriptions = {
 	hover: "Move test pointer to x,y inside the preview dock, then inspect.",
 	click: "Send a left click to x,y inside the preview dock, then inspect. Can trigger app actions.",
 	scroll: "Scroll at x,y inside the preview dock, then inspect. Negative wheel scrolls down.",
+	drag: "Drag the left button from x,y to toX,toY inside the preview dock, then inspect.",
+	key: "Press and release one listed KeyCode in the preview dock, then inspect.",
+	text: `Type 1 to ${maxTextBytes} UTF-8 bytes of single-line test text into the focused editable preview box, then inspect.`,
 };
 const pixel = { type: "integer", minimum: 0, maximum: 16383 };
 const tools = Object.entries(descriptions).map(([action, description]) => {
-	const properties = ["click", "hover", "scroll"].includes(action) ? { x: pixel, y: pixel } : {};
+	const properties = ["click", "hover", "scroll", "drag"].includes(action) ? { x: pixel, y: pixel } : {};
 	if (action === "scroll") properties.wheel = { type: "integer", minimum: -10, maximum: 10, not: { const: 0 } };
+	if (action === "drag") Object.assign(properties, { toX: pixel, toY: pixel });
+	if (action === "key") properties.key = { type: "string", enum: agentKeys };
+	if (action === "text") properties.text = { type: "string", minLength: 1, maxLength: maxTextBytes };
 	return { name: "studio_" + action, description,
 		inputSchema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } };
 });
@@ -30,10 +36,10 @@ export async function respond(req, cwd, version, run = runAgent) {
 	if (method === "tools/list") return { ...base, result: { tools } };
 	if (method !== "tools/call") return { ...base, error: { code: -32601, message: "Unknown method" } };
 	const tool = tools.find((t) => t.name === params?.name);
-	const args = params?.arguments ?? {};
-	if (!tool || typeof args !== "object" || Array.isArray(args) ||
+	const args = params?.arguments === undefined ? {} : params.arguments;
+	if (!tool || !args || typeof args !== "object" || Array.isArray(args) ||
 		Object.keys(args).length !== tool.inputSchema.required.length ||
-		!tool.inputSchema.required.every((k) => Number.isInteger(args[k]))) {
+		!tool.inputSchema.required.every((k) => Object.hasOwn(args, k) && validArgument(tool.inputSchema.properties[k], args[k]))) {
 		return { ...base, error: { code: -32602, message: "Invalid tool or arguments" } };
 	}
 	try {
@@ -46,6 +52,12 @@ export async function respond(req, cwd, version, run = runAgent) {
 	} catch (error) {
 		return { ...base, result: { isError: true, content: [{ type: "text", text: error.message }] } };
 	}
+}
+
+function validArgument(schema, value) {
+	if (schema.enum) return schema.enum.includes(value);
+	if (schema.type === "string") return validText(value);
+	return Number.isInteger(value) && value >= schema.minimum && value <= schema.maximum && value !== schema.not?.const;
 }
 
 export async function serve(cwd, version) {

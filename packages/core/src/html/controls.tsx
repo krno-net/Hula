@@ -163,9 +163,28 @@ export function RangeParts(props: {
 		}
 		const enterConn = host.MouseEnter.Connect(() => setHovered(true));
 		const leaveConn = host.MouseLeave.Connect(() => setHovered(false));
+		let release: (() => void) | undefined;
 		const beganConn = host.InputBegan.Connect((input) => {
 			const t = input.UserInputType;
 			if (t !== Enum.UserInputType.MouseButton1 && t !== Enum.UserInputType.Touch) return;
+			if (release !== undefined) return;
+			// Subscribe before React renders the drag state so a fast release cannot get lost.
+			const touch = t === Enum.UserInputType.Touch;
+			const moved = onInputChanged((event) => {
+				if (touch ? event === input : event.UserInputType === Enum.UserInputType.MouseMovement) {
+					latest.current.onValue(valueAt(event.Position.X));
+				}
+			});
+			const ended = onInputEnded((event) => {
+				if (touch ? event !== input : event.UserInputType !== t) return;
+				release?.();
+				setDragging(false);
+			});
+			release = () => {
+				moved.Disconnect();
+				ended.Disconnect();
+				release = undefined;
+			};
 			setDragging(true);
 			latest.current.onValue(valueAt(input.Position.X));
 		});
@@ -173,25 +192,9 @@ export function RangeParts(props: {
 			enterConn.Disconnect();
 			leaveConn.Disconnect();
 			beganConn.Disconnect();
+			release?.();
 		};
 	}, [host, props.disabled]);
-
-	// While dragging, follow the pointer anywhere on screen until release.
-	useEffect(() => {
-		if (!dragging) return;
-		const moved = onInputChanged((input) => {
-			const t = input.UserInputType;
-			if (t === Enum.UserInputType.MouseMovement || t === Enum.UserInputType.Touch) latest.current.onValue(valueAt(input.Position.X));
-		});
-		const ended = onInputEnded((input) => {
-			const t = input.UserInputType;
-			if (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch) setDragging(false);
-		});
-		return () => {
-			moved.Disconnect();
-			ended.Disconnect();
-		};
-	}, [dragging]);
 
 	// Damped spring animation for thumb scale (stiffness 380, damping 24), halo, and live drag pill (120 ms fade).
 	// Disconnects automatically once settled so idle sliders consume zero frame time.
