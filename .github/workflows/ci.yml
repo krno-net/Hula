@@ -47,7 +47,7 @@ jobs:
         run: pnpm check:architecture
 
       - name: Compile and test Studio sources
-        run: pnpm check:studio
+        run: bash scripts/ci-studio.sh
 
       - name: Build
         run: pnpm build

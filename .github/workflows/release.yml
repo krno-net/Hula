@@ -51,7 +51,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --dir examples/starter install --frozen-lockfile --ignore-scripts
           pnpm check:architecture
-          pnpm check:studio
+          bash scripts/ci-studio.sh
           pnpm build
           pnpm test
           pnpm test:cloud

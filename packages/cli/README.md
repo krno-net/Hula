@@ -7,7 +7,7 @@ Command-line scaffolding, component registry, and single-file Luau bundler for H
 Use the GitHub release to create a project in a new or empty directory.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.0/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.1/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
@@ -21,7 +21,7 @@ Use [Studio preview](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREV
 
 ## Stop a dev session
 
-In a new v0.5.0 project, run `bun run stop` in another terminal in the same project. Older projects can use `bun run hula stop` after updating the CLI. See [stop and restart](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#stop-and-restart) for the script and legacy crash recovery.
+In a new v0.5.1 project, run `bun run stop` in another terminal in the same project. Older projects can use `bun run hula stop` after updating the CLI. See [stop and restart](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#stop-and-restart) for the script and legacy crash recovery.
 
 ## Agent setup and hot reload
 

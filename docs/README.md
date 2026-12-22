@@ -9,5 +9,6 @@
 - [Agent Update](AGENT_UPDATE.md) covers project instructions, [hot reload](AGENT_UPDATE.md#check-hot-reload), Studio feedback and Cloud MCP tools.
 - [Preview settings and cursors](../packages/cli/studio/README.md) lists configuration options and agent controls.
 - [Web parity](WEB_PARITY_SPEC.md) lists the supported HTML, CSS and icons.
+- [Upgrade an existing app](STUDIO_PREVIEW.md#upgrade-an-existing-app) to v0.5.1 and install its matching plugin.
 - [Architecture](ARCHITECTURE.md) maps the runtime, development tools and release checks.
 - [Changelog](../CHANGELOG.md) tracks releases.

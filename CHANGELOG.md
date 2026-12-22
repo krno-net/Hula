@@ -4,7 +4,11 @@ All notable changes to Hula are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [0.5.1] - 2026-12-22
+
+### Architecture and Studio checks
+
+[Upgrade the CLI and core](docs/STUDIO_PREVIEW.md#upgrade-an-existing-app) and replace the local Studio plugin. The release includes the verified plugin and its SHA-256 checksum.
 
 - The CLI and Studio plugin now share one [protocol](packages/cli/studio/protocol.json) for actions, keys, devices and limits.
 - Separated layout from React and Roblox services. Cloud and integration tests now use one private emulator package.

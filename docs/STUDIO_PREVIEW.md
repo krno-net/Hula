@@ -5,19 +5,19 @@ Use the Hula dock to work on a menu or HUD without pressing Play. Rojo syncs com
 > [!WARNING]
 > Preview runs code from your app and its dependencies in Studio's plugin context. Open it only in a trusted place. Keep `LoadStringEnabled` off.
 
-You need Node.js 20+, Bun, Rojo on your PATH, the Rojo Studio plugin and a Hula **app**. Module libraries and custom Rojo layouts are outside this guide. New v0.5.0 apps already have a separate `App.tsx`. Go straight to [Enable the preview](#enable-the-preview).
+You need Node.js 20+, Bun, Rojo on your PATH, the Rojo Studio plugin and a Hula **app**. Module libraries and custom Rojo layouts are outside this guide. New v0.5.1 apps already have a separate `App.tsx`. Go straight to [Enable the preview](#enable-the-preview).
 
 ## Upgrade an existing app
 
-For a release-pinned Bun app on v0.4.0 or earlier, stop `bun dev` and run the following from the folder containing `hula.json` and `bun.lock`. If the project already uses v0.5.0 or newer, keep its version and use the matching plugin.
+For a release-pinned Bun app on v0.5.0 or earlier, stop `bun dev` and run the following from the folder containing `hula.json` and `bun.lock`. If the project already uses v0.5.1 or newer, keep its version and use the matching plugin.
 
 ```sh
-bun run update:hula --check --to v0.5.0
-bun run update:hula --to v0.5.0
+bun run update:hula --check --to v0.5.1
+bun run update:hula --to v0.5.1
 bun run hula --version
 ```
 
-Check for `hula v0.5.0`. The update changes the CLI and core package pins and runs the package manager. If installation stops after the pins change, run `bun install` and check the version again. Your source and `hula.json` stay intact.
+Check for `hula v0.5.1`. The update changes the CLI and core package pins and runs the package manager. If installation stops after the pins change, run `bun install` and check the version again. Your source and `hula.json` stay intact.
 
 Already exporting a named `App` from `src/client/App.tsx`? Skip the component split and [replace the plugin](#enable-the-preview). To review the new agent instructions without overwriting an existing guide, run `bun run hula agent setup --print`.
 

@@ -105,10 +105,10 @@ const handle = mount(<Counter />, {
 
 ### Create a project with Bun
 
-Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.5.0) to create a project in a new or empty folder.
+Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.5.1) to create a project in a new or empty folder.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.0/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.1/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
@@ -120,7 +120,7 @@ For local development from a Hula checkout, run `pnpm --dir packages/core build`
 
 ### Live development and hot reload
 
-Upgrading a Bun project from v0.4.0 or earlier? Stop the dev server, run `bun run update:hula --to v0.5.0` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
+Upgrading a Bun project from v0.5.0 or earlier? Stop the dev server, run `bun run update:hula --to v0.5.1` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
 
 1. In a trusted app, set `"studioPreview": true` in `hula.json`. Preserve any custom preview settings.
 2. Run `bun run hula studio-plugin` once per plugin version. Move `HulaPreview.rbxm` to Studio's **Plugins Folder** and restart Studio.
@@ -171,7 +171,7 @@ Every scaffolded project pins `@hula/core` and `hula` to an exact GitHub Release
 ```sh
 hula update --check             # check if a newer release is available
 hula update                     # bump @hula/core and hula to the latest release and install
-hula update --to v0.5.0         # pin or roll back to a specific release tag
+hula update --to v0.5.1         # pin or roll back to a specific release tag
 ```
 
 ### CLI commands
