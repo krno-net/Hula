@@ -23,30 +23,17 @@ import {
 	UserInputService,
 	Vector2,
 	advanceTasks,
-} from "../../core/tests/roblox-emulator/roblox-runtime";
-import { solveRobloxTree } from "../../core/tests/roblox-emulator/roblox-layout";
-import { ReactMock, ReactRobloxMock, act } from "../../core/tests/roblox-emulator/react-host";
-import { renderSnapshotHtml, type SnapshotInstance } from "../../core/tests/roblox-emulator/visual-snapshot";
+	solveRobloxTree,
+	ReactMock,
+	ReactRobloxMock,
+	act,
+	renderSnapshotHtml,
+	type SnapshotInstance,
+} from "../../emulator/index";
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dir, "../../..");
 const CHROMIUM_BIN = process.env.CHROMIUM_BIN ?? "/usr/bin/chromium";
-
-// Luau compatibility shims matching dev-server.ts
-const origPairs = (globalThis as Record<string, unknown>).pairs as (obj: unknown) => Array<[unknown, unknown]>;
-(globalThis as Record<string, unknown>).pairs = (obj: unknown): Array<[number, unknown]> => {
-	if (Array.isArray(obj)) {
-		const out: Array<[number, unknown]> = [];
-		for (let i = 0; i < obj.length; i++) if (obj[i] !== undefined) out.push([i + 1, obj[i]]);
-		return out;
-	}
-	return origPairs(obj);
-};
-if (typeof (Array.prototype as unknown as Record<string, unknown>).get !== "function") {
-	(Array.prototype as unknown as Record<string, unknown>).get = function (this: unknown[], oneBasedIndex: number) {
-		return this[oneBasedIndex - 1];
-	};
-}
 
 const StarterGui = new Folder();
 StarterGui.Name = "StarterGui";

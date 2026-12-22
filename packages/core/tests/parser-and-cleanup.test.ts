@@ -13,8 +13,10 @@ import {
 	Workspace,
 	advanceTasks,
 	resetRobloxRuntime,
-} from "./roblox-emulator/roblox-runtime";
-import { ReactMock, ReactRobloxMock } from "./roblox-emulator/react-host";
+	ReactMock,
+	ReactRobloxMock,
+} from "../../emulator/index";
+
 import type { Computed } from "../src/css/cascade";
 import type { El } from "../src/css/selector";
 import type { Handle } from "../src/html/behaviors";

@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { starterStyles } from "./scaffold.mjs";
+import { starterStyles } from "./scaffold/project.mjs";
 
 const cliDir = dirname(fileURLToPath(import.meta.url));
 const output = resolve(process.argv[2] ?? "dist");
@@ -24,7 +24,8 @@ try {
 	writeFileSync(join(stage, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
 	copyFileSync(join(cliDir, "../../LICENSE"), join(stage, "LICENSE"));
 	copyFileSync(join(cliDir, "README.md"), join(stage, "README.md"));
-	for (const file of ["create-hula.mjs", "scaffold.mjs", "updater.mjs", "guide-app.md", "guide-module.md"]) {
+	for (const file of ["create-hula.mjs", "scaffold/project.mjs", "distribution/updater.mjs", "scaffold/guide-app.md", "scaffold/guide-module.md"]) {
+		mkdirSync(dirname(join(stage, file)), { recursive: true });
 		copyFileSync(join(cliDir, file), join(stage, file));
 	}
 	for (const file of ["LICENSE-shadcn-html", "SOURCE", ...starterStyles]) {

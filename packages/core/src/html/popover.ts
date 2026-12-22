@@ -1,7 +1,7 @@
 // The popover API, invoker commands and dialog triggers: what opens what, and where an anchored popover goes.
 import type { Computed } from "../css/cascade";
 import { parseLength, splitTop, trim } from "../css/values";
-import type { Transform } from "./motion";
+import type { Transform } from "../layout/transform";
 
 /** An element that can be opened by id: a <dialog>, a [popover] or a <details>. */
 export interface Opener {

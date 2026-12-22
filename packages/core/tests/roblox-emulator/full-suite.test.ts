@@ -7,8 +7,6 @@ import { afterEach, beforeAll, describe, expect, test, mock } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-// 1. Initialize Roblox runtime & Luau globals FIRST
 import {
 	Enum,
 	Folder,
@@ -37,9 +35,8 @@ import {
 	advanceTasks,
 	game,
 	resetRobloxRuntime,
-} from "./roblox-runtime";
-import { auditRobloxTree, solveRobloxTree } from "./roblox-layout";
-import {
+	auditRobloxTree,
+	solveRobloxTree,
 	ReactMock,
 	ReactRobloxMock,
 	act,
@@ -49,26 +46,9 @@ import {
 	resetRenderStats,
 	type HostInstance,
 	type ReactRoot,
-} from "./react-host";
-import { exportSnapshotHtml, type SnapshotInstance } from "./visual-snapshot";
-
-// Luau compatibility shim for Hula.createElement's 1-based `pairs(given)` and `given.get(i)` on JS rest arrays.
-const origPairs = (globalThis as Record<string, unknown>).pairs as (obj: unknown) => Array<[unknown, unknown]>;
-(globalThis as Record<string, unknown>).pairs = (obj: unknown): Array<[unknown, unknown]> => {
-	if (Array.isArray(obj)) {
-		const out: Array<[number, unknown]> = [];
-		for (let i = 0; i < obj.length; i++) {
-			if (obj[i] !== undefined) out.push([i + 1, obj[i]]);
-		}
-		return out;
-	}
-	return origPairs(obj);
-};
-if (typeof (Array.prototype as unknown as Record<string, unknown>).get !== "function") {
-	(Array.prototype as unknown as Record<string, unknown>).get = function (this: unknown[], oneBasedIndex: number) {
-		return this[oneBasedIndex - 1];
-	};
-}
+	exportSnapshotHtml,
+	type SnapshotInstance,
+} from "../../../emulator/index";
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const STYLES_DIR = path.join(ROOT_DIR, "examples/starter/src/shared/styles");

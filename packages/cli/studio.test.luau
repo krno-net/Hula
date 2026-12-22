@@ -1,5 +1,5 @@
 -- Run with the Luau CLI. Parsing the agent snapshot needs no Studio services.
-local Presence = require("./studio/Presence")
+local Presence = require("./studio/plugin/Presence")
 local now = 1000000
 local list, deadline = Presence.active({
 	false,
@@ -21,7 +21,7 @@ assert(#Presence.active(many, now) == 16)
 assert(#Presence.active(many, now + 1) == 0)
 print("Studio presence validation passed")
 
-local Inspect = require("./studio/Inspect")
+local Inspect = require("./studio/plugin/Inspect")
 local function gui(class, children)
 	local position = vector.create(22, 38, 0)
 	local color = { ToHex = function() return "abcdef" end }
@@ -63,7 +63,7 @@ assert(detailed.nodes[3].details == nil and detailed.nodes[3].text == nil)
 assert(Inspect.read(gui("Frame", table.create(601, input))).truncated)
 print("Studio inspection validation passed")
 
-local Capture = require("./studio/Capture")
+local Capture = require("./studio/plugin/Capture")
 local borderPixel = string.char(35, 202, 141, 255)
 local pixels = buffer.fromstring(string.rep(borderPixel, 6 * 5))
 local region = string.char(255, 0, 0, 255, 0, 255, 0, 255)
@@ -74,7 +74,7 @@ assert(not pcall(Capture.extract, pixels, 2, 1))
 assert(not pcall(Capture.extract, buffer.create(0), 2, 1))
 print("Studio capture boundary and pixel extraction passed")
 
-local Input = require("./studio/Input")
+local Input = require("./studio/plugin/Input")
 local released, disconnected = {}, 0
 local tracker = Input.tracker(function(input, processed)
 	table.insert(released, { input, processed })
@@ -122,7 +122,7 @@ tracker.begin("K", key, false)
 assert(proxy:IsKeyDown("K") and proxy:GetMouseLocation() == 23 and proxy:GetFocusedTextBox() == "box")
 source = { began = "fresh" }
 assert(proxy.InputBegan == "fresh")
-local Reload = require("./studio/Reload")
+local Reload = require("./studio/plugin/Reload")
 assert(Reload.scope(nil, "client") == "client")
 assert(Reload.scope("full", "client") == "full")
 assert(Reload.scope("client", "full") == "full")

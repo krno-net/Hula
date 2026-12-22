@@ -43,6 +43,12 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --dir examples/starter install --frozen-lockfile --ignore-scripts
 
+      - name: Check package boundaries
+        run: pnpm check:architecture
+
+      - name: Compile and test Studio sources
+        run: pnpm check:studio
+
       - name: Build
         run: pnpm build
 

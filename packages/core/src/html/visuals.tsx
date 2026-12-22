@@ -1,11 +1,11 @@
 // Visual & layout fidelity helpers for Roblox GUI:
 // - Offset-measured AbsoluteLayer (prevents AutomaticSize feedback loops for one-sided borders & absolute children)
 // - Zero-asset layered box-shadow and focus ring rendering
-// - CSS Grid (grid-template-columns) parser
 // - position: sticky scroll tracking
 import React, { useEffect, useRef, useState } from "@rbxts/react";
 import type { Computed } from "../css/cascade";
 import { parseColor, parseLength, splitTop, trim, type LenContext, type Rgba } from "../css/values";
+import type { CornerRadii } from "../layout/corners";
 
 // ---------------------------------------------------------------- box-shadow & focus rings
 
@@ -436,51 +436,6 @@ export function parseLinearGradient(
 	};
 }
 
-// ---------------------------------------------------------------- per-corner border-radius
-
-export interface CornerRadii {
-	/** Max radius for Roblox UICorner. */
-	udim: UDim | undefined;
-	/** [topLeft, topRight, bottomRight, bottomLeft] pixel radii (or pct >= 0.5 treated as pill). */
-	corners: [number, number, number, number];
-	/** True when all 4 corners share the same radius. */
-	uniform: boolean;
-	/** Max pixel radius across all 4 corners. */
-	maxPx: number;
-	/** True when pill/circle (>= 50% or >= 999px). */
-	isPill: boolean;
-}
-
-export function parseCornerRadii(c: Computed, ctx: LenContext): CornerRadii {
-	const fallback = parseLength(c.props.get("border-radius") ?? "", ctx);
-	const keys = [
-		"border-top-left-radius",
-		"border-top-right-radius",
-		"border-bottom-right-radius",
-		"border-bottom-left-radius",
-	] as const;
-	const lens = keys.map((k) => parseLength(c.props.get(k) ?? "", ctx) ?? fallback);
-	const pxVals: [number, number, number, number] = [
-		lens[0]?.px ?? 0,
-		lens[1]?.px ?? 0,
-		lens[2]?.px ?? 0,
-		lens[3]?.px ?? 0,
-	];
-	let maxPx = 0;
-	let maxPct = 0;
-	for (let i = 0; i < 4; i++) {
-		const l = lens[i];
-		if (l !== undefined) {
-			if (l.px > maxPx) maxPx = l.px;
-			if (l.pct > maxPct) maxPct = l.pct;
-		}
-	}
-	const uniform = pxVals[0] === pxVals[1] && pxVals[1] === pxVals[2] && pxVals[2] === pxVals[3];
-	const isPill = maxPct >= 0.5 || maxPx >= 999;
-	const udim = maxPx > 0 || maxPct > 0 ? new UDim(math.min(maxPct, 0.5), maxPx) : undefined;
-	return { udim, corners: pxVals, uniform, maxPx, isPill };
-}
-
 export interface OutlineSpec {
 	width: number;
 	color: Rgba;
@@ -811,49 +766,6 @@ export function AbsoluteLayer({
 			</frame>
 		</>
 	);
-}
-
-// ---------------------------------------------------------------- CSS Grid parser
-
-export interface GridTemplate {
-	/** Number of columns. */
-	columns: number;
-	/** Per-column flex grow weight (0 for auto/fixed, >0 for Nfr). */
-	fr: number[];
-	/** True when all columns are equal (e.g. repeat(3, 1fr)), enabling multi-row wrapping. */
-	uniform: boolean;
-}
-
-/** Parses common CSS grid-template-columns values: "auto 1fr", "1fr auto", "repeat(3, 1fr)", "repeat(2, minmax(0, 1fr))". */
-export function parseGridColumns(value: string | undefined): GridTemplate | undefined {
-	if (value === undefined) return undefined;
-	const raw = trim(value).lower();
-	if (raw === "" || raw === "none") return undefined;
-
-	const [repCount, repTrack] = raw.match("^repeat%(%s*(%d+)%s*,%s*(.+)%)$") as LuaTuple<[string?, string?]>;
-	if (repCount !== undefined && repTrack !== undefined) {
-		const n = math.max(tonumber(repCount) ?? 1, 1);
-		const fr: number[] = [];
-		for (let i = 0; i < n; i++) fr.push(1);
-		return { columns: n, fr, uniform: true };
-	}
-
-	const tracks = splitTop(raw, " ");
-	if (tracks.size() === 0) return undefined;
-	const fr: number[] = [];
-	let allEqual = true;
-	for (const track of tracks) {
-		const [n] = track.match("^(%d*%.?%d+)fr$");
-		if (n !== undefined) {
-			fr.push(tonumber(n) ?? 1);
-		} else if (track.find("1fr", 1, true)[0] !== undefined) {
-			fr.push(1);
-		} else {
-			fr.push(0);
-		}
-		if (fr[fr.size() - 1] !== fr[0]) allEqual = false;
-	}
-	return { columns: tracks.size(), fr, uniform: allEqual && fr[0] > 0 };
 }
 
 // ---------------------------------------------------------------- position: sticky

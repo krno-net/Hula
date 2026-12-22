@@ -50,6 +50,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir examples/starter install --frozen-lockfile --ignore-scripts
+          pnpm check:architecture
+          pnpm check:studio
           pnpm build
           pnpm test
           pnpm test:cloud
@@ -73,7 +75,8 @@ jobs:
           mv "release-dist/hula-core-${RELEASE_VERSION}.tgz" release-dist/hula-core.tgz
           mv "release-dist/hula-${RELEASE_VERSION}.tgz" release-dist/hula-cli.tgz
           bun run pack:create release-dist
-          (cd release-dist && sha256sum hula-core.tgz hula-cli.tgz create-hula.tgz > SHA256SUMS.txt)
+          cp dist/HulaPreview.checked.rbxm release-dist/HulaPreview.rbxm
+          (cd release-dist && sha256sum hula-core.tgz hula-cli.tgz create-hula.tgz HulaPreview.rbxm > SHA256SUMS.txt)
           ls -lh release-dist
 
       - name: Publish GitHub Release
@@ -81,5 +84,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          gh release create "${TAG}" release-dist/hula-core.tgz release-dist/hula-cli.tgz release-dist/create-hula.tgz release-dist/SHA256SUMS.txt \
+          gh release create "${TAG}" release-dist/hula-core.tgz release-dist/hula-cli.tgz release-dist/create-hula.tgz release-dist/HulaPreview.rbxm release-dist/SHA256SUMS.txt \
             --verify-tag --title "Hula ${TAG}" --generate-notes

@@ -1,14 +1,20 @@
+// Exercise the Studio agent through CLI commands, the MCP adapter and the local bridge.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { inflateSync } from "node:zlib";
-import { exchange, openAgent } from "./studio/agent-bridge.mjs";
-import { parseAction, runAgent } from "./studio/agent.mjs";
-import { respond } from "./studio/agent-mcp.mjs";
-import { validateLayout, audit } from "./studio/agent-report.mjs";
+import { exchange, openAgent } from "./studio/bridge/agent-bridge.mjs";
+import { parseAction, runAgent } from "./studio/agent/agent.mjs";
+import { respond } from "./studio/agent/agent-mcp.mjs";
+import { validateLayout, audit } from "./studio/agent/agent-report.mjs";
+
+const runFile = promisify(execFile);
 
 function project(t) {
 	const dir = mkdtempSync(join(tmpdir(), "hula-agent-"));
@@ -20,6 +26,33 @@ const button = { kind: "TextButton", parent: 0, target: "play", x: 0, y: 0, w: 2
 const layout = { width: 2, height: 1, nodes: [button], truncated: false };
 const bytes = Buffer.from([255, 0, 0, 255, 0, 255, 0, 255]);
 const shot = { ...layout, rgba: bytes.toString("base64") };
+
+test("Packed CLI and MCP read the protocol embedded by the Studio plugin project", async (t) => {
+	const dir = project(t);
+	const archive = join(dir, "hula.tgz");
+	await runFile("bun", ["pm", "pack", "--ignore-scripts", "--filename", archive], {
+		cwd: new URL(".", import.meta.url), timeout: 10000,
+	});
+	await runFile("tar", ["-xzf", archive], { cwd: dir, timeout: 5000 });
+	const studio = join(dir, "package", "studio");
+	const { tree } = JSON.parse(readFileSync(join(studio, "plugin.project.json"), "utf8"));
+	assert.equal(tree.Protocol?.$path, "protocol.json");
+	const file = join(studio, tree.Protocol.$path);
+	const protocol = JSON.parse(readFileSync(file, "utf8"));
+	// Change only the unpacked fixture so hard-coded copies of the defaults cannot pass.
+	protocol.limits.maxWheel = 3;
+	writeFileSync(file, JSON.stringify(protocol));
+	const agent = await import(pathToFileURL(join(studio, "agent/agent.mjs")));
+	const mcp = await import(pathToFileURL(join(studio, "agent/agent-mcp.mjs")));
+	const { tools } = (await mcp.respond({ id: 1, method: "tools/list" })).result;
+	const { wheel } = tools.find((tool) => tool.name === "studio_scroll").inputSchema.properties;
+	assert.equal(wheel.minimum, -3);
+	assert.equal(wheel.maximum, 3);
+	assert.equal(agent.parseAction(["scroll", "0", "1", "3"]).wheel, 3);
+	assert.throws(() => agent.parseAction(["scroll", "0", "1", "4"]), /Usage/);
+	const reply = await callTool("scroll", { x: 0, y: 1, wheel: -4 }, assert.fail, mcp.respond);
+	assert.equal(reply.error.code, -32602);
+});
 
 test("Agent Update rejects malformed commands and absent preview sessions", async (t) => {
 	for (const args of [["click", "-1", "3"], ["scroll", "0", "0", "0"], ["run"], ["inspect", "extra"]]) {
@@ -55,11 +88,37 @@ test("Agent input accepts bounded drag, key and text commands that fit the ticke
 	]) assert.throws(() => parseAction(args), /Usage/);
 });
 
-test("MCP advertises and enforces exact input arguments before dispatch", async () => {
-	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
-	const call = (action, args, run) => respond({
+function callTool(action, args, run, adapter = respond) {
+	return adapter({
 		id: 2, method: "tools/call", params: { name: "studio_" + action, arguments: args },
 	}, "unused", "test", run);
+}
+
+test("CLI and MCP agree on pointer limits and nonzero wheel steps", async () => {
+	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
+	const pixel = { type: "integer", minimum: 0, maximum: 16383 };
+	for (const action of ["hover", "click", "scroll", "drag"]) {
+		const { properties } = tools.find((tool) => tool.name === "studio_" + action).inputSchema;
+		for (const field of action === "drag" ? ["x", "y", "toX", "toY"] : ["x", "y"]) {
+			assert.deepEqual(properties[field], pixel);
+		}
+		if (action === "scroll") {
+			assert.deepEqual(properties.wheel, { type: "integer", minimum: -10, maximum: 10, not: { const: 0 } });
+		}
+	}
+	for (const wheel of [-10, 10]) {
+		const reply = await callTool("scroll", { wheel, y: 16383, x: 0 }, (_, argv) => parseAction(argv));
+		assert.deepEqual(JSON.parse(reply.result.content[0].text), { action: "scroll", x: 0, y: 16383, wheel });
+	}
+	for (const invalid of [{ x: -1 }, { y: 16384 }, { x: 0.5 }, { wheel: -11 }, { wheel: 0 }, { wheel: 11 }, { wheel: 1.5 }]) {
+		const args = { x: 0, y: 16383, wheel: 1, ...invalid };
+		assert.throws(() => parseAction(["scroll", String(args.x), String(args.y), String(args.wheel)]), /Usage/);
+		assert.equal((await callTool("scroll", args, assert.fail)).error.code, -32602);
+	}
+});
+
+test("MCP advertises and enforces exact input arguments before dispatch", async () => {
+	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
 	for (const [action, args, expected] of [
 		["drag", { toY: 0, toX: 42, y: 2, x: 1 }, ["drag", "1", "2", "42", "0"]],
 		["key", { key: "Down" }, ["key", "Down"]],
@@ -68,7 +127,7 @@ test("MCP advertises and enforces exact input arguments before dispatch", async 
 		const schema = tools.find((tool) => tool.name === "studio_" + action).inputSchema;
 		assert.equal(schema.additionalProperties, false);
 		assert.deepEqual(schema.required.toSorted(), Object.keys(args).sort());
-		const reply = await call(action, args, async (_, argv) => ({ argv }));
+		const reply = await callTool(action, args, async (_, argv) => ({ argv }));
 		assert.deepEqual(JSON.parse(reply.result.content[0].text).argv, expected);
 	}
 	for (const [action, args] of [
@@ -77,7 +136,7 @@ test("MCP advertises and enforces exact input arguments before dispatch", async 
 		["key", { key: "LeftAlt" }], ["key", { key: "Tab", repeat: 2 }], ["key", { key: ["Tab"] }],
 		["text", { text: 1 }], ["text", { text: "" }], ["text", { text: "\0" }], ["text", { text: "🌿".repeat(21) }],
 		["scroll", { x: 1, y: 2, wheel: 0 }], ["inspect", null],
-	]) assert.equal((await call(action, args, assert.fail)).error.code, -32602);
+	]) assert.equal((await callTool(action, args, assert.fail)).error.code, -32602);
 });
 
 test("Agent Update validates reports, detects clipping, overlap and text risks", () => {
@@ -317,9 +376,7 @@ test("CLI and MCP enforce exact recording, verification and device arguments", a
 		["record", { mode: "start" }, ["record", "start"]], ["device", { name: "tablet" }, ["device", "tablet"]],
 		["audit_devices", {}, ["audit-devices"]], ["verify", {}, ["verify"]], ["replay", {}, ["replay"]],
 	]) {
-		const call = (values) => respond({ id: 1, method: "tools/call", params: {
-			name: "studio_" + action, arguments: values,
-		} }, "unused", "test", async (_, argv) => ({ argv }));
+		const call = (values) => callTool(action, values, async (_, argv) => ({ argv }));
 		assert.deepEqual(JSON.parse((await call(args)).result.content[0].text).argv, expected);
 		assert.equal((await call({ ...args, path: "other.json" })).error.code, -32602);
 		if (Object.keys(args).length) assert.equal((await call({ [Object.keys(args)[0]]: "other" })).error.code, -32602);

@@ -1,8 +1,36 @@
 // Renders HTML elements as Roblox UI objects, styled by the CSS engine.
-// Delegates pure layout/sizing/paint to ./layout.ts, lifecycle hooks to ./elements/hooks.ts, and control parts to ./elements/parts.tsx.
+// Delegates pure layout/sizing/paint to ../layout/layout.ts, lifecycle hooks to ./elements/hooks.ts, and control parts to ./elements/parts.tsx.
 import React, { Children, createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "@rbxts/react";
 import type { El } from "../css/selector";
 import { parseNumber, trim, type LenContext } from "../css/values";
+import { parseCornerRadii } from "../layout/corners";
+import {
+	alignment,
+	assignProps,
+	automatic,
+	colorOf,
+	computeBorderStyle,
+	computeBoxSize,
+	contentText,
+	halfLeading,
+	length,
+	listLayout,
+	modalPlacement,
+	opacityOf,
+	paintOf,
+	prop,
+	px,
+	resolveChildLayout,
+	resolveHostClassName,
+	TEXT_X,
+	textAlignment,
+	textProps,
+	transformText,
+	type Layout,
+	type PaintKind,
+	type ParentInfo,
+} from "../layout/layout";
+import { readTransform } from "../layout/transform";
 import {
 	accordionChange,
 	activate as runBehavior,
@@ -46,39 +74,12 @@ import {
 	sizeConstraint,
 	wrapElementOutput,
 } from "./elements/parts";
-import {
-	alignment,
-	assignProps,
-	automatic,
-	colorOf,
-	computeBorderStyle,
-	computeBoxSize,
-	contentText,
-	halfLeading,
-	length,
-	listLayout,
-	modalPlacement,
-	opacityOf,
-	paintOf,
-	prop,
-	px,
-	resolveChildLayout,
-	resolveHostClassName,
-	TEXT_X,
-	textAlignment,
-	textProps,
-	transformText,
-	type Layout,
-	type PaintKind,
-	type ParentInfo,
-} from "./layout";
-import { readAnimation, readTransform, readTransitions, useAnimated, useKeyframes } from "./motion";
+import { readAnimation, readTransitions, useAnimated, useKeyframes } from "./motion";
 import { anchorPlacement, closesDialog, invocation, pointPlacement } from "./popover";
 import {
 	AbsoluteLayer,
 	NativeCorner,
 	parseBoxShadow,
-	parseCornerRadii,
 	parseLinearGradient,
 	parseOutline,
 	parseTextShadow,

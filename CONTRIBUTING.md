@@ -26,8 +26,10 @@ If you have permission to work on Hula source locally:
    pnpm install
    pnpm build
    ```
-2. Run the core test suite:
+2. Run the [architecture and Studio checks](docs/ARCHITECTURE.md#verification) and the test suite. Put `luau-compile`, `luau` and `rojo` on your PATH first.
    ```sh
+   pnpm check:architecture
+   pnpm check:studio
    pnpm test
    ```
 3. Run the local dev server tests when touching `packages/cloud`:

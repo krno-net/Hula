@@ -33,3 +33,5 @@ bun test ./packages/cloud/cloud.test.ts --timeout 20000
 | [src/mcp.ts](src/mcp.ts) | Stdio JSON-RPC 2.0 MCP bridge forwarding `HULA_CLOUD_TOKEN` |
 | [src/snapshot-runner.ts](src/snapshot-runner.ts) | Headless Roblox emulator + Chromium visual snapshot runner |
 | [cloud.test.ts](cloud.test.ts) | End-to-end security, auth, symlink confinement, compile, and MCP test suite |
+
+The [snapshot runner](src/snapshot-runner.ts) uses the [workspace emulator](../emulator/README.md). Project generation and bundle export use the [CLI workspace API](../cli/api.mjs).

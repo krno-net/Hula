@@ -181,13 +181,13 @@ test("element.tsx and element hooks have no bare useEffect without dependency ar
 });
 
 test("layout.ts guards both autoWidth (Scale X) and autoHeight (Scale Y) against AutomaticSize feedback", () => {
-	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/html/layout.ts"), "utf8");
+	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/layout/layout.ts"), "utf8");
 	assert.ok(src.includes("parent.autoWidth && width.Scale > 0"), "must clamp Scale X inside autoWidth parent");
 	assert.ok(src.includes("parent.autoHeight && height.Scale > 0"), "must clamp Scale Y inside autoHeight parent");
 });
 
 test("layout.ts uses anchor-size() for anchored popovers (e.g. combobox)", () => {
-	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/html/layout.ts"), "utf8");
+	const src = fs.readFileSync(path.join(ROOT, "packages/core/src/layout/layout.ts"), "utf8");
 	assert.ok(src.includes('anchor-size('), "layout.ts must handle CSS anchor-size()");
 });
 

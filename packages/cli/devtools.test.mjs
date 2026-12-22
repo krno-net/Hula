@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { openDiagnostics } from "./diagnostics.mjs";
-import { createProject } from "./scaffold.mjs";
-import { openPreview, previewOptions } from "./studio/preview.mjs";
-import { sourceIndex } from "./studio/source-index.mjs";
+import { openDiagnostics } from "./dev/diagnostics.mjs";
+import { createProject } from "./scaffold/project.mjs";
+import { openPreview, previewOptions } from "./studio/bridge/preview.mjs";
+import { sourceIndex } from "./studio/bridge/source-index.mjs";
 
 function project(t) {
 	const cwd = mkdtempSync(join(tmpdir(), "hula-tools-"));
@@ -70,7 +70,7 @@ test("DevTools settings, source index and compiler errors stay in the disposable
 });
 
 test("the Studio plugin check compares local builds and preserves the previous file on update", async t => {
-	const { checkPlugin: comparePlugin } = await import("./studio/plugin-file.mjs");
+	const { checkPlugin: comparePlugin } = await import("./studio/bridge/plugin-file.mjs");
 	const checkPlugin = (file, update) => comparePlugin(file, update, async (command, args) => {
 		assert.equal(command, "rojo");
 		assert.equal(args[0], "build");
@@ -97,7 +97,7 @@ test("the Studio plugin check compares local builds and preserves the previous f
 });
 
 test("watch takes one baseline, coalesces CSS and revision bursts and never replays input", {timeout: 6500}, async t => {
-	const { watchLayouts } = await import("./studio/watch.mjs");
+	const { watchLayouts } = await import("./studio/agent/watch.mjs");
 	const cwd = project(t);
 	const cache = join(cwd, "node_modules/.cache/hula");
 	const controls = new AbortController();

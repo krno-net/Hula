@@ -3,7 +3,7 @@
 // builds the resulting Roblox Instance hierarchy (Frame, TextButton, TextLabel, TextBox, ScrollingFrame,
 // CanvasGroup, UIPadding, UIListLayout, UIFlexItem, UISizeConstraint, UICorner, UIStroke, AbsoluteLayer),
 // runs an 8-frame Roblox AutomaticSize/Flex/Padding layout solver, and asserts 8 Roblox engine invariants.
-import "./luau-shim";
+import "../../emulator/luau-shim";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

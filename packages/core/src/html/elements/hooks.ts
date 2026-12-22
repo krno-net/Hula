@@ -6,10 +6,10 @@ import type { Computed, StyleEngine } from "../../css/cascade";
 import type { Keyframe } from "../../css/parse";
 import type { El } from "../../css/selector";
 import { getMouseLocation, onInputBegan } from "../../input";
+import { paintOf, type PaintKind } from "../../layout/layout";
 import { groupKinds, memberKind, type Group, type Groups, type Handle } from "../behaviors";
 import { makeEvent, type HulaEvent } from "../controls";
 import type { DocumentRegistry } from "../document";
-import { paintOf, type PaintKind } from "../layout";
 import { keyframeRun, type AnimationSpec, type KeyframeRun } from "../motion";
 import { inside } from "../popover";
 

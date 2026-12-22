@@ -7,7 +7,7 @@ Use the CLI or MCP to review the UI running in Hula Preview. You can measure a b
 
 ## Give your agent the project guide
 
-The Bun initializer and `hula init` add `AGENTS.md` to new projects. The [app guide](../packages/cli/guide-app.md) covers Rojo, hot reload and visual checks. The [module guide](../packages/cli/guide-module.md) covers exports and testing in a host app. Agents that read this file get the instructions when they open the project. For other tools, attach the guide as project context.
+The Bun initializer and `hula init` add `AGENTS.md` to new projects. The [app guide](../packages/cli/scaffold/guide-app.md) covers Rojo, hot reload and visual checks. The [module guide](../packages/cli/scaffold/guide-module.md) covers exports and testing in a host app. Agents that read this file get the instructions when they open the project. For other tools, attach the guide as project context.
 
 For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.5.0` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
 

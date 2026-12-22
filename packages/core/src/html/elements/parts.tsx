@@ -4,18 +4,7 @@ import { createPortal } from "@rbxts/react-roblox";
 import type { Computed } from "../../css/cascade";
 import type { El } from "../../css/selector";
 import { parseNumber, type LenContext, type Rgba } from "../../css/values";
-import {
-	makeEvent,
-	ModalLayer,
-	RangeParts,
-	readRange,
-	SelectPopup,
-	snap,
-	type HulaEvent,
-	type OptionData,
-	type RangeLook,
-} from "../controls";
-import type { DocumentRegistry } from "../document";
+import type { CornerRadii } from "../../layout/corners";
 import {
 	alignment,
 	automatic,
@@ -28,9 +17,21 @@ import {
 	textAlignment,
 	textProps,
 	type ParentInfo,
-} from "../layout";
+} from "../../layout/layout";
+import {
+	makeEvent,
+	ModalLayer,
+	RangeParts,
+	readRange,
+	SelectPopup,
+	snap,
+	type HulaEvent,
+	type OptionData,
+	type RangeLook,
+} from "../controls";
+import type { DocumentRegistry } from "../document";
 import { readTransitions, transitionsStroke, useAnimated, type Transitions } from "../motion";
-import { BgGradientLayer, type CornerRadii, type GradientSpec, type OutlineSpec } from "../visuals";
+import { BgGradientLayer, type GradientSpec, type OutlineSpec } from "../visuals";
 
 /** A child instance (UIStroke, UIScale) whose properties transition like the element's own. */
 export function AnimatedPart({

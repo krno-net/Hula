@@ -6,8 +6,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { exportBundle } from "../../cli/bundle.mjs";
-import { createProject } from "../../cli/scaffold.mjs";
+import { createProject, exportBundle } from "../../cli/api.mjs";
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dir, "../../..");

@@ -7,11 +7,11 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { createProject } from "./scaffold.mjs";
-import { startDev } from "./dev.mjs";
-import { openPreview, previewOptions } from "./studio/preview.mjs";
-import { isolatedModule, requestReload } from "./studio/reload.mjs";
-import { openPresence, updateCursor } from "./studio/presence.mjs";
+import { createProject } from "./scaffold/project.mjs";
+import { startDev } from "./dev/server.mjs";
+import { openPreview, previewOptions } from "./studio/bridge/preview.mjs";
+import { isolatedModule, requestReload } from "./studio/bridge/reload.mjs";
+import { openPresence, updateCursor } from "./studio/bridge/presence.mjs";
 import {
 	applyReleaseToPackageJson,
 	checkForUpdateNotice,
@@ -24,7 +24,7 @@ import {
 	RELEASE_DOWNLOAD_BASE,
 	releaseTarballUrl,
 	updateProject,
-} from "./updater.mjs";
+} from "./distribution/updater.mjs";
 
 const cliDir = dirname(fileURLToPath(import.meta.url));
 const hulaBin = join(cliDir, "hula.mjs");
@@ -327,7 +327,7 @@ test("bun run stop clears only confirmed legacy files, preserves evidence and re
 
 test("bun run stop recovers a dead owner and dev can restart without manual cleanup", (t) => {
 	const { opts, cache, stop, run } = devApp(t);
-	const source = new URL("./dev-session.mjs", import.meta.url).href;
+	const source = new URL("./dev/session.mjs", import.meta.url).href;
 	const launch = (release) => spawnSync(process.execPath, ["--input-type=module", "-e", `
 		import { ownDev } from ${JSON.stringify(source)};
 		const close = ownDev(process.cwd(), () => {});

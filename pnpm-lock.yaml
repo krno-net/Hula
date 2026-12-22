@@ -203,6 +203,8 @@ importers:
         specifier: 5.5.4
         version: 5.5.4
 
+  packages/emulator: {}
+
 packages:
 
   '@rbxts-js/boolean@1.2.3-ts.1':

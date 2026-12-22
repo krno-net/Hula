@@ -15,4 +15,5 @@ Core runtime and CSS-to-Roblox translation engine compiled via `roblox-ts` (`rbx
 | [cn.ts](cn.ts) | Class name joining helper |
 | [spec.ts](spec.ts) | Programmatic `HULA_WEB_PARITY_SPEC` constants |
 | [css/](css/cascade.ts) | Pure CSS tokenizer/parser (`parse.ts`), selector matcher (`selector.ts`), value/color parsers (`values.ts`), and `StyleEngine` (`cascade.ts`) |
-| [html/](html/README.md) | Document managers, interactive controls, motion, visuals, layout math, and HTML element rendering |
+| [layout/](layout/README.md) | CSS transforms, corner radii, grid tracks, sizing, placement and paint |
+| [html/](html/README.md) | Document managers, interactive controls, motion, visuals and HTML element rendering |

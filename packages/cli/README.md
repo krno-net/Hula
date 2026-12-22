@@ -27,7 +27,7 @@ In a new v0.5.0 project, run `bun run stop` in another terminal in the same proj
 
 Starting in v0.3.0, the initializer and `hula init` create an `AGENTS.md` file for coding agents. In an existing project, run `bun run hula agent setup` with the updated CLI. Existing instructions stay intact. Use `bun run hula agent setup --print` to see the text without writing files.
 
-The [app guide](guide-app.md) covers hot reload with Rojo, the Studio plugin and visual checks. The [module guide](guide-module.md) covers exports and testing in a host app. Setup leaves Studio access off by default. See the [Agent Update](https://github.com/krno-net/Hula/blob/main/docs/AGENT_UPDATE.md) for older CLI versions and MCP configuration.
+The [app guide](scaffold/guide-app.md) covers hot reload with Rojo, the Studio plugin and visual checks. The [module guide](scaffold/guide-module.md) covers exports and testing in a host app. Setup leaves Studio access off by default. See the [Agent Update](https://github.com/krno-net/Hula/blob/main/docs/AGENT_UPDATE.md) for older CLI versions and MCP configuration.
 
 The v0.4.0 dev server supports `hula reload full`, `hula reload client` and `hula reload part <name>`. Rebuild the local plugin when switching versions. See [Studio input and reloads](studio/README.md#input-and-reloads) before using the optional Play harness.
 
@@ -37,21 +37,23 @@ Use `bun run hula doctor` to check the project, `bun run hula status` for the li
 
 ## Source layout
 
+[Commands](commands/README.md) coordinate [development sessions](dev/README.md), [scaffolding](scaffold/README.md) and [distribution](distribution/README.md). [api.mjs](api.mjs) exposes project creation and bundle export to Cloud.
+
 | Path | What it holds |
 |---|---|
 | [hula.mjs](hula.mjs) | CLI entry point (`init`/`create`, `add`, `update`, `dev`, `stop`, `restart`, `status`, `doctor`, `reload`, `studio-plugin`, `agent`, `cursor`, `build`, `export`, `--version`) |
-| [dev.mjs](dev.mjs) | Start the TypeScript watcher and Rojo server and close any preview session |
-| [diagnostics.mjs](diagnostics.mjs) | Collect bounded compiler messages for Studio |
+| [server.mjs](dev/server.mjs) | Start the TypeScript watcher and Rojo server and close any preview session |
+| [diagnostics.mjs](dev/diagnostics.mjs) | Collect bounded compiler messages for Studio |
 | [devtools.test.mjs](devtools.test.mjs) | Verify source indexing, diagnostics and local plugin updates |
-| [dev-session.mjs](dev-session.mjs) | Coordinate project shutdown and recover abandoned preview files |
+| [session.mjs](dev/session.mjs) | Coordinate project shutdown and recover abandoned preview files |
 | [studio/](studio/README.md) | Preview settings, temporary Rojo project, local plugin and cursor feed |
 | [agent.test.mjs](agent.test.mjs) | Agent Update tests for the one-shot bridge, PNG output, audits, comparisons and MCP |
 | [studio.test.luau](studio.test.luau) | Agent validation, count limits and expiry with the Luau CLI |
 | [create-hula.mjs](create-hula.mjs) | Bun entry point, destination checks and next steps for apps and modules |
 | [pack-create.mjs](pack-create.mjs) | Build the standalone initializer from the CLI version, starter styles, licenses and shared scaffolder |
 | [create-hula.test.mjs](create-hula.test.mjs) | Run Bun against a temporary loopback registry serving only the locally packed initializer |
-| [scaffold.mjs](scaffold.mjs) | Project scaffolding templates (`package.json` pinned to GitHub Release tarballs or `--local` links, `tsconfig.json`, `default.project.json`, `hula.json`, starter TSX/CSS) |
-| [updater.mjs](updater.mjs) | Semver comparison, 24h cached GitHub Releases update check, and pinned tarball project updater (`krno-net/Hula`) |
-| [bundle.mjs](bundle.mjs) | Rojo-compatible virtual tree walker emitting single-file, runtime-only, or user-chunk Luau bundles (`exportBundle`, `exportRuntimeBundle`, `exportUserAppBundle`) |
+| [project.mjs](scaffold/project.mjs) | Project scaffolding templates (`package.json` pinned to GitHub Release tarballs or `--local` links, `tsconfig.json`, `default.project.json`, `hula.json`, starter TSX/CSS) |
+| [updater.mjs](distribution/updater.mjs) | Semver comparison, 24h cached GitHub Releases update check, and pinned tarball project updater (`krno-net/Hula`) |
+| [bundle.mjs](distribution/bundle.mjs) | Rojo-compatible virtual tree walker emitting single-file, runtime-only, or user-chunk Luau bundles (`exportBundle`, `exportRuntimeBundle`, `exportUserAppBundle`) |
 | [cli.test.mjs](cli.test.mjs) | Unit and integration tests for `init`, `--local`, `--version`, cached update checks, and `hula update` |
 | [registry/](registry/theme.css) | Base `theme.css`, component CSS sheets (`registry/components/`), and interactive TSX components (`registry/ui/`) |

@@ -1,0 +1,9 @@
+{
+	"name": "@hula/emulator",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./index.ts",
+		"./luau-shim": "./luau-shim.ts"
+	}
+}

@@ -1,13 +1,14 @@
 {
 	"name": "HulaPreview",
 	"tree": {
-		"$path": "plugin.server.luau",
-		"DevTools": { "$path": "DevTools.luau" },
-		"Input": { "$path": "Input.luau" },
-		"Reload": { "$path": "Reload.luau" },
-		"Agent": { "$path": "Agent.luau" },
-		"Inspect": { "$path": "Inspect.luau" },
-		"Capture": { "$path": "Capture.luau" },
-		"Presence": { "$path": "Presence.luau" }
+		"$path": "plugin/plugin.server.luau",
+		"DevTools": { "$path": "plugin/DevTools.luau" },
+		"Input": { "$path": "plugin/Input.luau" },
+		"Reload": { "$path": "plugin/Reload.luau" },
+		"Protocol": { "$path": "protocol.json" },
+		"Agent": { "$path": "plugin/Agent.luau" },
+		"Inspect": { "$path": "plugin/Inspect.luau" },
+		"Capture": { "$path": "plugin/Capture.luau" },
+		"Presence": { "$path": "plugin/Presence.luau" }
 	}
 }

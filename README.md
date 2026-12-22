@@ -220,7 +220,8 @@ Publishing the initializer to npm is a separate maintainer action. Verify the re
 
 | Package | Path | Description |
 | --- | --- | --- |
-| `@hula/core` | `packages/core` | CSS parser and cascade engine (`StyleEngine`), HTML-to-Roblox React renderer, `mount()` / `HulaProvider` / `DocumentRegistry` / `IconRegistry` / `HtmlView`, `HULA_WEB_PARITY_SPEC`, and headless Roblox UI emulator. |
+| `@hula/core` | `packages/core` | CSS parser and cascade engine (`StyleEngine`), HTML-to-Roblox React renderer, `mount()` / `HulaProvider` / `DocumentRegistry` / `IconRegistry` / `HtmlView`, and `HULA_WEB_PARITY_SPEC`. |
+| `@hula/emulator` | [packages/emulator](packages/emulator/README.md) | Private workspace package for headless integration tests, the browser demo and Cloud snapshots. |
 | `hula` | `packages/cli` | CLI for project scaffolding, `shadcn-html` registry management (`packages/cli/registry`), Rojo dev/build workflows, and single-file or split Luau bundle export. |
 | `create-hula` | `packages/cli/create-hula.mjs` | Bun initializer packaged from the same templates as `hula init`. |
 | `@hula/cloud` | `packages/cloud` | **Strictly for local development.** Local compile server (`pnpm cloud` on `127.0.0.1:4180`), hot-reload loader, and stdio MCP server (`pnpm cloud:mcp`). Not intended or hardened for public internet exposure. |
@@ -228,6 +229,7 @@ Publishing the initializer to npm is a separate maintainer action. Verify the re
 
 ## Documentation and Policies
 
+- [Architecture](docs/ARCHITECTURE.md) explains where code belongs and how to check the package boundaries.
 - [Studio preview guide](docs/STUDIO_PREVIEW.md) covers setup, upgrading an app, highlighting an element and troubleshooting.
 - [Agent Update](docs/AGENT_UPDATE.md) covers visual feedback, privacy and the review workflow.
 - [Web-Parity Specification](docs/WEB_PARITY_SPEC.md): exact HTML tags, CSS properties, attributes, and built-in icons supported across web preview and Roblox Studio.

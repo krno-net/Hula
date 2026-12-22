@@ -1,6 +1,6 @@
 # `@hula/core` HTML Layer
 
-Translates HTML elements, interactive semantics, CSS layout, motion, visuals, and document-scoped managers into native Roblox GUI instances.
+Renders HTML elements as native Roblox GUI instances using [layout calculations](../layout/README.md) and document-scoped managers.
 
 ## Layout
 
@@ -8,13 +8,11 @@ Translates HTML elements, interactive semantics, CSS layout, motion, visuals, an
 |---|---|
 | [document.ts](document.ts) | `DocumentRegistry`: owns `StyleEngine`, `CursorManager`, `ScrollManager`, `IconRegistry`, `PresenceManager`, `BackdropBlurManager`, tooltip timers, DOM registries and opt-in per-element inspection |
 | [element.tsx](element.tsx) | `HtmlElement` and per-tag memoized component orchestrator |
-| [layout.ts](layout.ts) | Pure CSS-to-Roblox style readers, typography, sizing invariants, grid/flex layout, border analysis, placement, and paint helpers |
-| [elements/hooks.ts](elements/hooks.ts) | Cohesive React hooks for behavior registrations, light-dismiss/anchor tracking, exit transitions, host subscriptions, and keyframe plans |
-| [elements/parts.tsx](elements/parts.tsx) | JSX builders for strokes, TextBox shell, range slider, progress/meter fill, select dropdown, and margin/portal wrappers |
+| [elements/](elements/README.md) | React hooks and JSX builders used by `HtmlElement` |
 | [controls.tsx](controls.tsx) | Native controls, including pointer capture and cleanup for range sliders, select popups, modals, list markers and `HulaEvent` |
 | [behaviors.ts](behaviors.ts) | Declarative HTML/ARIA behaviors (tabs, toggle groups, menus, accordions, sidebars, context menus, document-owned tooltip timers) |
 | [popover.ts](popover.ts) | Anchor and pointer placement math plus invoker attribute parsing |
-| [motion.ts](motion.ts) | Bounded transition parser (`transitionCache`), `useAnimated` tween driver, `@keyframes` runner, and CSS transforms |
+| [motion.ts](motion.ts) | Bounded transition parser (`transitionCache`), `useAnimated` tween driver and `@keyframes` runner |
 | [visuals.tsx](visuals.tsx) | Corners, gradients, outlines, shadows, sticky positioning, and `AbsoluteLayer` |
 | [cursor.ts](cursor.ts) | Hover stack mapping CSS `cursor` values to Roblox system cursors via `src/input.ts` |
 | [scroll.ts](scroll.ts) | Nested `ScrollingFrame` hover isolation and Ctrl-zoom scroll suppression via `src/input.ts` |

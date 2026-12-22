@@ -1,6 +1,6 @@
 // Real-engine Studio-free correctness & performance suite using Bun + Luau shim.
 // Executes the ACTUAL @hula/core CSS engine against all 57 real stylesheets (55 shadcn + theme + site).
-import "./luau-shim";
+import "../../emulator/luau-shim";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

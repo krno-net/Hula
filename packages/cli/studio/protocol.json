@@ -1,0 +1,49 @@
+{
+	"actions": {
+		"inspect": [],
+		"screenshot": [],
+		"device": ["name"],
+		"audit-devices": [],
+		"hover": ["x", "y"],
+		"click": ["x", "y"],
+		"scroll": ["x", "y", "wheel"],
+		"drag": ["x", "y", "toX", "toY"],
+		"key": ["key"],
+		"text": ["text"]
+	},
+	"localActions": {
+		"audit": [],
+		"snapshot": [],
+		"compare": [],
+		"verify": [],
+		"record": ["mode"],
+		"replay": []
+	},
+	"keys": [
+		"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+		"N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+		"Tab", "Return", "Escape", "Space", "Backspace", "Delete",
+		"Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown"
+	],
+	"devices": ["fit", "mobile", "tablet", "desktop"],
+	"presets": {
+		"mobile": [390, 844],
+		"tablet": [768, 1024],
+		"desktop": [1280, 720]
+	},
+	"recordModes": ["start", "stop", "status", "clear"],
+	"recordable": ["hover", "click", "scroll", "drag", "key"],
+	"limits": {
+		"maxDimension": 16384,
+		"maxWheel": 10,
+		"maxTextBytes": 80,
+		"maxCommandBytes": 256,
+		"maxNodes": 600,
+		"maxSourceBytes": 180000,
+		"maxCssBytes": 16384,
+		"maxCapturePixels": 2000000,
+		"maxResponseBytes": 14680064,
+		"maxSteps": 32,
+		"recordingMs": 600000
+	}
+}

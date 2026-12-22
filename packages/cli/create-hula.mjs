@@ -3,7 +3,7 @@
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createProject } from "./scaffold.mjs";
+import { createProject } from "./scaffold/project.mjs";
 
 const cliDir = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(readFileSync(join(cliDir, "package.json"), "utf8"));
