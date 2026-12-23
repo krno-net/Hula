@@ -10,12 +10,17 @@ Build Roblox interfaces with TSX and CSS. Hula uses `roblox-ts` and `@rbxts/reac
 
 Open **Plugins → Hula → Preview** to interact with your UI in Edit mode. You can click through menus and see TSX and CSS changes through Rojo without starting a playtest or enabling `loadstring`.
 
-<details>
-<summary>Open a menu and return from the HUD (GIF)</summary>
+<p align="center">
+  <a href="docs/studio-preview.gif"><img src="docs/studio-preview.gif" width="25%" alt="Studio preview opens the Project Liminal menu, switches to the HUD and returns to the menu."></a>
+  <a href="docs/responsive-layout.gif"><img src="docs/responsive-layout.gif" width="29%" alt="As the window narrows, Finish, Reset and Back move from beside the slider to a row below it."></a>
+  <a href="docs/gamepad-controls.gif"><img src="docs/gamepad-controls.gif" width="42%" alt="The player switches between keyboard and controller guides and navigates two pages of bindings."></a>
+</p>
 
-![Hula Preview opens the Project Liminal menu in Roblox Studio. Clicking Play opens the HUD, and Menu brings the title screen back.](docs/studio-preview.gif)
-
-</details>
+<p align="center">
+  <a href="docs/studio-preview.gif">Studio preview</a> ·
+  <a href="docs/responsive-layout.gif">Window resizing</a> ·
+  <a href="docs/gamepad-controls.gif">Gamepad controls</a>
+</p>
 
 [Set up Studio preview](docs/STUDIO_PREVIEW.md) with v0.2.1 or newer. Keep the CLI, core and plugin on the same version.
 
@@ -31,27 +36,8 @@ New projects since v0.3.0 include an `AGENTS.md` guide. For an existing app, [ad
 
 ## Responsive layouts and gamepad controls
 
-### Resize the window
-
-Hula renders native Roblox GUI objects and adjusts the UI scale to the viewport height by default. Use CSS `@media` rules to change the layout at narrower widths. In Project Liminal, the buttons move from a column beside the slider to a row below it.
-
-<details>
-<summary>See the controls rearrange as the window narrows (GIF)</summary>
-
-![The Studio preview narrows and widens. The scale slider stays centered while Finish, Reset and Back switch between a column and a row.](docs/responsive-layout.gif)
-
-</details>
-
-### Navigate with a controller
-
-Hula buttons use Roblox’s native selection and activation events. Your game defines the bindings, prompts and navigation. Here, Project Liminal shows a PS5 controller guide and lets players choose an action to remap.
-
-<details>
-<summary>Follow the selection through the controller guide (GIF)</summary>
-
-![The player opens Controls, switches between controller and keyboard guides, then moves the highlight through two pages of controller bindings.](docs/gamepad-controls.gif)
-
-</details>
+- **Resize the window.** Hula scales the UI to the viewport height by default. Use CSS `@media` rules to rearrange controls at narrower widths, as Project Liminal does with the buttons beside its slider.
+- **Navigate with a controller.** Hula buttons use Roblox’s native selection and activation events. Your game defines the bindings, prompts and navigation. Project Liminal shows a PS5 controller guide and lets players choose an action to remap.
 
 ## Highlights
 
