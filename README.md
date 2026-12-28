@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/krno-net/Hula)](https://github.com/krno-net/Hula/releases/latest)
 [![CodeFactor grade](https://www.codefactor.io/repository/github/krno-net/hula/badge)](https://www.codefactor.io/repository/github/krno-net/hula)
-[![License: source-available](https://img.shields.io/badge/license-source--available-blue)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Node.js 20 or newer](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](#prerequisites)
 [![roblox-ts 3.0](https://img.shields.io/badge/roblox--ts-3.0-e2231a)](https://roblox-ts.com)
 [![MCP: 16 tools](https://img.shields.io/badge/MCP-16_tools-7c3aed)](docs/AGENT_UPDATE.md#connect-an-mcp-client)

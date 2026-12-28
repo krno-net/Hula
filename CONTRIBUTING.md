@@ -4,9 +4,9 @@ Open an issue to discuss a bug, feature request or proposed change before invest
 
 ## License notice
 
-Hula is source-available under an All Rights Reserved license (see [LICENSE](LICENSE)). Downloading and running unmodified Hula to build your own Roblox projects is permitted, while copying, modifying, redistributing, creating derivative works, or publishing modified forks requires prior written permission.
+Hula is available under the [MIT License](LICENSE). Contributions are accepted under the same license.
 
-Any contribution submitted and accepted by the maintainers is licensed to the copyright holder under the terms of [LICENSE](LICENSE).
+The `shadcn-html` styles in `packages/cli/registry` keep their own [MIT notice](packages/cli/registry/LICENSE-shadcn-html).
 
 ## Reporting bugs
 

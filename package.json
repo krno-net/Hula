@@ -1,7 +1,7 @@
 {
 	"name": "hula-monorepo",
 	"private": true,
-	"license": "SEE LICENSE IN LICENSE",
+	"license": "MIT",
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/krno-net/Hula.git"
