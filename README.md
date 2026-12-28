@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/krno-net/Hula)](https://github.com/krno-net/Hula/releases/latest)
 [![CodeFactor grade](https://www.codefactor.io/repository/github/krno-net/hula/badge)](https://www.codefactor.io/repository/github/krno-net/hula)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 [![Node.js 20 or newer](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](#prerequisites)
 [![roblox-ts 3.0](https://img.shields.io/badge/roblox--ts-3.0-e2231a)](https://roblox-ts.com)
 [![MCP: 16 tools](https://img.shields.io/badge/MCP-16_tools-7c3aed)](docs/AGENT_UPDATE.md#connect-an-mcp-client)
@@ -293,3 +293,7 @@ Publishing the initializer to npm is a separate maintainer action. Verify the re
 - [Documentation index](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Web parity](docs/WEB_PARITY_SPEC.md)
 - [Studio preview](docs/STUDIO_PREVIEW.md) · [DevTools](docs/DEVTOOLS.md) · [Agent Update](docs/AGENT_UPDATE.md)
 - [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)
+
+## License
+
+Hula is available under the [Apache License 2.0](LICENSE). You can use, change and sell it. If you share Hula or a changed version, include the [LICENSE](LICENSE), keep the credit in [NOTICE](NOTICE) and mark the files you changed. The license does not let you use the Hula name or logo as your own brand.

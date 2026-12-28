@@ -70,6 +70,8 @@ jobs:
             }
           '
           mkdir -p release-dist
+          cp NOTICE packages/core/NOTICE
+          cp NOTICE packages/cli/NOTICE
           pnpm --dir packages/core pack --pack-destination ../../release-dist
           pnpm --dir packages/cli pack --pack-destination ../../release-dist
           mv "release-dist/hula-core-${RELEASE_VERSION}.tgz" release-dist/hula-core.tgz

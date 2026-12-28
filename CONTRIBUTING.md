@@ -4,7 +4,7 @@ Open an issue to discuss a bug, feature request or proposed change before invest
 
 ## License notice
 
-Hula is available under the [MIT License](LICENSE). Contributions are accepted under the same license.
+Hula is available under the [Apache License 2.0](LICENSE). Keep the credit in [NOTICE](NOTICE). Contributions are accepted under the same license.
 
 The `shadcn-html` styles in `packages/cli/registry` keep their own [MIT notice](packages/cli/registry/LICENSE-shadcn-html).
 
