@@ -2,6 +2,7 @@
 
 # Hula
 
+[![Glama score](https://glama.ai/mcp/servers/krno-net/Hula/badges/score.svg)](https://glama.ai/mcp/servers/krno-net/Hula)
 [![Release](https://img.shields.io/github/v/release/krno-net/Hula)](https://github.com/krno-net/Hula/releases/latest)
 [![CodeFactor grade](https://www.codefactor.io/repository/github/krno-net/hula/badge)](https://www.codefactor.io/repository/github/krno-net/hula)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
@@ -15,6 +16,10 @@
 Build Roblox interfaces with TSX and CSS. Hula uses `roblox-ts` and `@rbxts/react` to turn HTML-like markup into native Roblox GUI objects. You can use `shadcn-html` styles and interactive components.
 
 [Create a project](#create-a-project-with-bun) · [Set up hot reload](#live-development-and-hot-reload) · [Style text](docs/TYPOGRAPHY.md) · [Browse the docs](docs/README.md)
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/krno-net/Hula"><img src="https://glama.ai/mcp/servers/krno-net/Hula/badges/card.svg" alt="Glama ratings for the Hula Studio MCP server: license, quality and maintenance"></a>
+</p>
 
 ## How it works
 
