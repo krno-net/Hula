@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## Unreleased
 
+### Agent tools
+
+- The Studio MCP tools now explain what they return, what they change and when to use each one. Clients can tell read-only tools apart.
+
 ### License
 
 - Hula is now available under the [Apache License 2.0](LICENSE). You can use, change and share it, including in commercial projects. Shared copies must keep the credit in [NOTICE](NOTICE), which release packages now include.

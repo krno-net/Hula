@@ -72,7 +72,7 @@ test("Wider packed limits reach the Studio request adapter through CLI, MCP and 
 	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
 	const { x, wheel } = tools.find(tool => tool.name === "studio_scroll").inputSchema.properties;
 	assert.equal(x.maximum, 100000);
-	assert.deepEqual(wheel, { type: "integer", minimum: -100, maximum: 100, not: { const: 0 } });
+	assert.deepEqual(rules(wheel), { type: "integer", minimum: -100, maximum: 100, not: { const: 0 } });
 
 	const calls = [];
 	const request = async (_, cmd) => { calls.push(cmd); return layout; };
@@ -169,16 +169,34 @@ function callTool(action, args, run, adapter = respond) {
 	}, "unused", "test", run);
 }
 
+// The value rules of a field, without its explanation for agents.
+function rules({ description, ...schema }) {
+	return schema;
+}
+
+test("Every MCP tool explains its fields and warns before it changes anything", async () => {
+	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
+	const names = new Set(tools.map((tool) => tool.name));
+	for (const { name, description, annotations, inputSchema } of tools) {
+		for (const [field, schema] of Object.entries(inputSchema.properties)) assert.ok(schema.description, `${name} ${field}`);
+		for (const [mention] of description.matchAll(/studio_[a-z_]+/g)) assert.ok(names.has(mention), `${name} mentions ${mention}`);
+		assert.equal(annotations.readOnlyHint, ["studio_inspect", "studio_audit", "studio_compare"].includes(name), name);
+	}
+	for (const name of ["hover", "click", "scroll", "drag", "key", "text", "replay"]) {
+		assert.equal(tools.find((tool) => tool.name === "studio_" + name).annotations.destructiveHint, true);
+	}
+});
+
 test("CLI and MCP agree on pointer limits and nonzero wheel steps", async () => {
 	const { tools } = (await respond({ id: 1, method: "tools/list" })).result;
 	const pixel = { type: "integer", minimum: 0, maximum: 16383 };
 	for (const action of ["hover", "click", "scroll", "drag"]) {
 		const { properties } = tools.find((tool) => tool.name === "studio_" + action).inputSchema;
 		for (const field of action === "drag" ? ["x", "y", "toX", "toY"] : ["x", "y"]) {
-			assert.deepEqual(properties[field], pixel);
+			assert.deepEqual(rules(properties[field]), pixel);
 		}
 		if (action === "scroll") {
-			assert.deepEqual(properties.wheel, { type: "integer", minimum: -10, maximum: 10, not: { const: 0 } });
+			assert.deepEqual(rules(properties.wheel), { type: "integer", minimum: -10, maximum: 10, not: { const: 0 } });
 		}
 	}
 	for (const wheel of [-10, 10]) {

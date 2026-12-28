@@ -3,12 +3,22 @@ import { once } from "node:events";
 import { runCommand } from "./agent.mjs";
 import { actions, descriptions, fields, parseCommand } from "../protocol.mjs";
 
+// Hints for clients that ask before a tool changes something. Input can run any app code.
+const readOnly = { readOnlyHint: true, openWorldHint: false };
+const resize = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const evidence = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+const appInput = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
+const hints = {
+	inspect: readOnly, audit: readOnly, compare: readOnly,
+	device: resize, "audit-devices": resize,
+	snapshot: evidence, screenshot: evidence, verify: evidence, record: evidence,
+};
 const toolActions = new Map();
 const tools = Object.entries(actions).map(([action, required]) => {
 	const name = "studio_" + action.replaceAll("-", "_");
 	toolActions.set(name, action);
 	const properties = Object.fromEntries(required.map((field) => [field, fields[field]]));
-	return { name, description: descriptions[action],
+	return { name, description: descriptions[action], annotations: hints[action] ?? appInput,
 		inputSchema: { type: "object", properties, required, additionalProperties: false } };
 });
 

@@ -5,34 +5,63 @@ const protocol = JSON.parse(readFileSync(new URL("./protocol.json", import.meta.
 export const { actions: studioActions, localActions, devices, keys: agentKeys, limits, recordable, recordModes } = protocol;
 export const { maxTextBytes } = limits;
 const pixel = { type: "integer", minimum: 0, maximum: limits.maxDimension - 1 };
+const sizes = Object.entries(protocol.presets).map(([name, [width, height]]) => `${name} ${width} x ${height}`).join(", ");
 export const fields = {
-	x: pixel, y: pixel, toX: pixel, toY: pixel,
-	wheel: { type: "integer", minimum: -limits.maxWheel, maximum: limits.maxWheel, not: { const: 0 } },
-	key: { type: "string", enum: agentKeys },
-	name: { type: "string", enum: devices },
-	mode: { type: "string", enum: recordModes },
-	text: { type: "string", minLength: 1, maxLength: maxTextBytes },
+	x: { ...pixel, description: "Pixels from the preview's left edge, on the same scale as x in studio_inspect. Must be less than the reported width. A drag starts here." },
+	y: { ...pixel, description: "Pixels from the preview's top edge, on the same scale as y in studio_inspect. Must be less than the reported height. A drag starts here." },
+	toX: { ...pixel, description: "Where the drag ends, in pixels from the preview's left edge." },
+	toY: { ...pixel, description: "Where the drag ends, in pixels from the preview's top edge." },
+	wheel: { type: "integer", minimum: -limits.maxWheel, maximum: limits.maxWheel, not: { const: 0 },
+		description: "Wheel steps. Negative scrolls down, positive scrolls up. Zero is not allowed." },
+	key: { type: "string", enum: agentKeys, description: "Roblox KeyCode name of the single key to press, such as Return or Tab." },
+	name: { type: "string", enum: devices, description: `Preview size in pixels: ${sizes}. Use fit to follow the dock's own size.` },
+	mode: { type: "string", enum: recordModes,
+		description: "start begins a new recording, stop ends it, status reports on it and clear deletes it." },
+	text: { type: "string", minLength: 1, maxLength: maxTextBytes,
+		description: `One line of test text, at most ${maxTextBytes} UTF-8 bytes. Never send secrets.` },
 };
 
 validateProtocol();
 export const actions = { ...studioActions, ...localActions };
+const live = "Needs the Hula preview open in Studio with Agent turned on.";
+const input = "Returns the resulting layout in the same form as studio_inspect.";
+const kept = "Only the two newest captures are kept.";
 export const descriptions = {
-	inspect: "Read live Studio dock positions, dimensions, text, colors, fonts, clipping and targets in pixels.",
-	audit: "Check Studio layout for clipped or overlapping content, small text and contrast risks.",
-	snapshot: "Save a live Studio layout for comparison. No pixels.",
-	screenshot: "Save layout and return a PNG of a temporary Studio viewport mirror of the preview.",
-	compare: "Compare the last two saved layouts. Anonymous nodes use tree order.",
-	verify: "Save a fresh Studio snapshot and compare it with the most recent saved layout.",
-	record: `Start a new local recording (replaces the last one), stop, check status or clear. Records agent pointer and key commands only, up to ${limits.maxSteps} actions or ${limits.recordingMs / 60000} minutes. Never records text commands.`,
-	replay: "Repeat a stopped local recording in order. Can trigger app actions. Returns the last layout.",
-	device: "Switch the Studio preview to a device preset and inspect the resulting layout.",
-	"audit-devices": `Audit layouts for ${devices.join(", ")} and restore the original preset.`,
-	hover: "Move test pointer to x,y inside the preview dock, then inspect.",
-	click: "Send a left click to x,y inside the preview dock, then inspect. Can trigger app actions.",
-	scroll: "Scroll at x,y inside the preview dock, then inspect. Negative wheel scrolls down.",
-	drag: "Drag the left button from x,y to toX,toY inside the preview dock, then inspect.",
-	key: "Press and release one listed KeyCode in the preview dock, then inspect.",
-	text: `Type 1 to ${maxTextBytes} UTF-8 bytes of single-line test text into the focused editable preview box, then inspect.`,
+	inspect: "Read the current layout of the Hula preview open in Roblox Studio. Returns its size and each visible element's position, " +
+		`dimensions, text, font, colors, text fit and target name, plus audit issues. Stops at ${limits.maxNodes} elements and then sets truncated. ` +
+		`Text box contents are left out. Sends no input and saves nothing. Use it first to find coordinates for studio_click and other input tools. Use studio_screenshot to see the UI. ${live}`,
+	audit: "Check the current preview size for text that does not fit, clipping, overlap, text under 12 pixels and low contrast. " +
+		`Returns the issue count and up to 100 issues, without the full element list. Issues are hints, so confirm them in studio_screenshot. Saves nothing. Use studio_audit_devices to check every size. ${live}`,
+	snapshot: "Save the current layout as a baseline before an edit, then call studio_verify after it. Returns the saved file path, time and audit issues. " +
+		`${kept} Takes no picture. Use studio_screenshot when you need one. ${live}`,
+	screenshot: "Take a PNG picture of the preview and save it with its layout. Returns the image, file paths and audit issues. " +
+		"The picture is a brief copy drawn in Studio's viewport, so animation, input and fonts can differ from the dock, and text boxes appear empty. " +
+		`${kept} Use studio_inspect for exact positions. Fails without Studio's screenshot permission or if the dock is larger than the viewport. ${live}`,
+	compare: "Compare the two newest saved captures without contacting Studio. Returns added, removed and changed elements with the names of the changed fields, " +
+		"both preview sizes, issue counts and image paths. Elements without a target name are matched by order, so moved ones can show as changed. " +
+		"Fails with fewer than two captures. Use studio_verify to compare against the live preview.",
+	verify: "Check what an edit changed. Saves the live layout as a new capture and compares it with the last one, returning the same comparison as studio_compare plus audit issues. " +
+		`Call it after the preview has reloaded. Needs an earlier studio_snapshot or studio_screenshot. ${kept} Takes no picture. ${live}`,
+	record: "Record the hover, click, scroll, drag and key actions you send, so studio_replay can repeat them. start replaces the last recording and fails if one is already running. " +
+		`Returns whether it is active, the action count, the limit and the expiry time. Stops at ${limits.maxSteps} actions or ${limits.recordingMs / 60000} minutes. Never records studio_text or a person's own input.`,
+	replay: "Repeat the last stopped studio_record sequence in order. Sends real input, so it can trigger app actions. Set the same screen and device size as when you recorded. " +
+		`Returns the final layout and the number of actions replayed. Stops at the first failed action. Fails if nothing is recorded or a recording is still running. ${live}`,
+	device: "Resize the preview to a device size and keep it there. Returns the new layout once it settles, in the same form as studio_inspect. " +
+		`Sends no input to the app. Use fit to go back to the dock's size. Use studio_audit_devices to check every size in one call. ${live}`,
+	"audit-devices": `Check the preview for layout issues at every size (${devices.join(", ")}), then restore the original size. Returns the size and issues for each device, without element lists. ` +
+		`The preview visibly resizes for a few seconds. Saves nothing. Use studio_audit for the current size only, or studio_device to stay at one size. ${live}`,
+	hover: "Move the test pointer to a point in the preview without pressing, to reveal hover styles, tooltips or menus. Runs the app's own hover code and does not move the pointer back. " +
+		`${input} Use studio_click to press. ${live}`,
+	click: "Press and release the left mouse button at a point in the preview. Runs the app's real click code, so use test data. " +
+		`${input} Check it to confirm the effect, and call studio_inspect again if the UI is still animating. Use studio_hover to point without pressing. ${live}`,
+	scroll: "Turn the mouse wheel over a point in the preview, to reach content further down or up a scrolling list. Point at the list itself. " +
+		`${input} Compare scrollY to confirm it moved. Use studio_drag for sliders. ${live}`,
+	drag: "Hold the left mouse button at x,y, move to toX,toY and release, for sliders and other draggable parts. Both points must be visible in the dock. Runs the app's real drag code. " +
+		`${input} Use studio_scroll to move a list. ${live}`,
+	key: "Press and release one key in the preview, for shortcuts, focus movement or confirming a focused control. Modifier combinations are not supported. Runs the app's real key code. " +
+		`${input} Use studio_text to type words. ${live}`,
+	text: "Type a line of test text into the text box that has focus in the preview. Call studio_click on the box first, or this fails. " +
+		`${input} Text box contents are never returned, so check the effect elsewhere in the UI. Use studio_key for single keys such as Return. ${live}`,
 };
 
 checkCoverage(actions, descriptions, "tool descriptions");
