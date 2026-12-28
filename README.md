@@ -7,6 +7,9 @@
 [![License: source-available](https://img.shields.io/badge/license-source--available-blue)](LICENSE)
 [![Node.js 20 or newer](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](#prerequisites)
 [![roblox-ts 3.0](https://img.shields.io/badge/roblox--ts-3.0-e2231a)](https://roblox-ts.com)
+[![MCP: 16 tools](https://img.shields.io/badge/MCP-16_tools-7c3aed)](docs/AGENT_UPDATE.md#connect-an-mcp-client)
+[![Roblox Studio plugin](https://img.shields.io/badge/Roblox_Studio-plugin-7c3aed)](docs/STUDIO_PREVIEW.md)
+[![Discord members](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2Fkrno%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&suffix=%20members&label=Discord&logo=discord&logoColor=white&color=5865F2&cacheSeconds=3600)](https://discord.gg/krno)
 [![Last commit](https://img.shields.io/github/last-commit/krno-net/Hula)](https://github.com/krno-net/Hula/commits/main)
 
 Build Roblox interfaces with TSX and CSS. Hula uses `roblox-ts` and `@rbxts/react` to turn HTML-like markup into native Roblox GUI objects. You can use `shadcn-html` styles and interactive components.
