@@ -2,9 +2,27 @@
 
 # Hula
 
+[![Release](https://img.shields.io/github/v/release/krno-net/Hula)](https://github.com/krno-net/Hula/releases/latest)
+[![License: source-available](https://img.shields.io/badge/license-source--available-blue)](LICENSE)
+[![Node.js 20 or newer](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](#prerequisites)
+[![roblox-ts 3.0](https://img.shields.io/badge/roblox--ts-3.0-e2231a)](https://roblox-ts.com)
+[![Last commit](https://img.shields.io/github/last-commit/krno-net/Hula)](https://github.com/krno-net/Hula/commits/main)
+
 Build Roblox interfaces with TSX and CSS. Hula uses `roblox-ts` and `@rbxts/react` to turn HTML-like markup into native Roblox GUI objects. You can use `shadcn-html` styles and interactive components.
 
 [Create a project](#create-a-project-with-bun) · [Set up hot reload](#live-development-and-hot-reload) · [Style text](docs/TYPOGRAPHY.md) · [Browse the docs](docs/README.md)
+
+## How it works
+
+```mermaid
+flowchart LR
+    tsx["TSX components"] -->|roblox-ts| luau["Luau"]
+    luau -->|Rojo| roblox["Roblox"]
+    css["CSS files"] -->|Rojo| roblox
+    roblox -->|Hula core| gui["Native GUI objects"]
+```
+
+`roblox-ts` compiles your components. Rojo syncs CSS files as text, and Hula applies their styles while the game runs. That is why a CSS edit shows up without a rebuild.
 
 ## Live UI preview in Roblox Studio
 
@@ -33,6 +51,12 @@ Open **Plugins → Hula → Preview** to interact with your UI in Edit mode. You
 An agent can inspect the open preview, flag clipped text, send test clicks and compare layouts. Screenshots show a temporary copy in Studio’s viewport. Access is off by default and ends when the dock closes.
 
 New projects since v0.3.0 include an `AGENTS.md` guide. For an existing app, [add the guide](docs/AGENT_UPDATE.md#give-your-agent-the-project-guide) and [connect the preview](docs/AGENT_UPDATE.md#connect-the-preview).
+
+To add the preview tools to Claude Code, run this in your app folder. For other clients, see [Connect an MCP client](docs/AGENT_UPDATE.md#connect-an-mcp-client).
+
+```sh
+claude mcp add hula -- bun run hula agent mcp
+```
 
 ## Responsive layouts and gamepad controls
 
