@@ -1,12 +1,13 @@
 // Serve an isolated Rojo project. The shipping project file is never edited.
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { signalPath, signals } from "../../dev/session-files.mjs";
 import { openPresence } from "./presence.mjs";
 import { openAgent } from "./agent-bridge.mjs";
 import { devices } from "../protocol.mjs";
-import { openReload, playTree } from "./reload.mjs";
+import { linkedRules, liveRoots, liveTree } from "./live.mjs";
+import { openReload } from "./reload.mjs";
 
 export function previewOptions(config) {
 	const value = config.studioPreview;
@@ -25,7 +26,7 @@ export function previewOptions(config) {
 	}
 	if (options.enabled === false) return;
 	const { entry = "App", presence = true, agent = false } = options;
-	if (options.play !== undefined && typeof options.play !== "boolean") throw new Error("studioPreview.play must be a boolean.");
+	if (![undefined, true, false, "server"].includes(options.play)) throw new Error('studioPreview.play must be a boolean or "server".');
 	if (typeof agent !== "boolean") throw new Error("studioPreview.agent must be a boolean.");
 	const styles = config.styles ?? "shared/styles";
 	const validPath = (path) => typeof path === "string" && path.length <= 160 && /^[\w-]+(?:\/[\w-]+)*$/.test(path);
@@ -56,6 +57,7 @@ export function openPreview(cwd, options, diagnosticsEnabled = true) {
 	const service = ["ServerStorage", "ServerScriptService"].find((name) => !tree[name]);
 	if (!service) throw new Error("Studio preview needs either ServerStorage or ServerScriptService free in the Rojo project.");
 	const temp = mkdtempSync(join(tmpdir(), "hula-preview-"));
+	const link = join(temp, "project");
 	let feed, agent, reload;
 	const close = () => {
 		let failure;
@@ -66,6 +68,8 @@ export function openPreview(cwd, options, diagnosticsEnabled = true) {
 				failure ??= error;
 			}
 		}
+		// Remove the link itself first, so clearing the folder can never reach the project.
+		if (lstatSync(link, { throwIfNoEntry: false })) unlinkSync(link);
 		rmSync(temp, { recursive: true, force: true });
 		if (failure) throw failure;
 	};
@@ -84,30 +88,20 @@ export function openPreview(cwd, options, diagnosticsEnabled = true) {
 			marker.AgentRequest = { $path: agent.path };
 		}
 		const path = join(temp, "preview.project.json");
-		reload = openReload(cwd, temp, options);
+		const roots = options.play ? liveRoots(tree, temp, options.play === "server") : [];
+		reload = openReload(cwd, temp, options, roots);
 		const diagnostics = diagnosticsEnabled && signalPath(cwd, signals.diagnostics);
 		if (diagnostics) marker.Diagnostics = { $path: diagnostics };
 		marker.Sources = { $path: reload.sources };
 		for (const [option, attribute] of Object.entries({ device: "Device", inspector: "Inspector", preserveState: "PreserveState", profile: "Profile" })) {
 			if (options[option] !== undefined) marker.$attributes[attribute] = options[option];
 		}
-		let overlay;
-		if (options.play) {
-			overlay = playTree(tree, cwd, reload);
-			// Rojo applies CSS sync rules only below the serving project. Keep the
-			// live shared files reachable there without putting a project in compiler output.
-			const shared = overlay.ReplicatedStorage.TS;
-			if (shared.$path === resolve(cwd, "out/shared")) {
-				const link = join(temp, "shared-output");
-				symlinkSync(shared.$path, link, "junction");
-				shared.$path = link;
-			}
-			overlay[service] = { $className: service, HulaPreview: marker };
-		} else {
-			marker.Live = reload.live;
-			overlay = { $path: projectPath, [service]: { HulaPreview: marker } };
-		}
-		writeFileSync(path, JSON.stringify({ ...settings, ...(options.play && { syncRules, globIgnorePaths }), tree: overlay }));
+		marker.Live = reload.live;
+		if (options.play) symlinkSync(cwd, link, "junction");
+		const overlay = options.play
+			? { ...liveTree(tree, cwd, link, roots, options.inspector === false ? undefined : reload.sources), [service]: { $className: service, HulaPreview: marker } }
+			: { $path: projectPath, [service]: { HulaPreview: marker } };
+		writeFileSync(path, JSON.stringify({ ...settings, ...(options.play && linkedRules({ syncRules, globIgnorePaths }, basename(link))), tree: overlay }));
 		return { path, close };
 	} catch (error) {
 		close();

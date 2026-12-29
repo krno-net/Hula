@@ -48,7 +48,7 @@ For another entry, use an object instead of `true`. This example previews the na
 
 ## Input and reloads
 
-[Input.luau](plugin/Input.luau) forwards dock-local events, keyboard state, pointer position and TextBox focus. [reload.mjs](bridge/reload.mjs) prepares isolated, temporary ModuleScripts and forwards change signals through Rojo. [Reload.luau](plugin/Reload.luau) owns the mounted tree and its module cache. [Play.luau](plugin/Play.luau) mounts the same App in PlayerGui only when the development project opts into Play reload. See [setup, commands and limitations](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#reload-the-ui).
+[Input.luau](plugin/Input.luau) forwards dock-local events, keyboard state, pointer position and TextBox focus. [reload.mjs](bridge/reload.mjs) prepares isolated, temporary ModuleScripts and forwards change signals through Rojo. [Reload.luau](plugin/Reload.luau) owns the mounted tree and its module cache. [Live.luau](plugin/Live.luau) carries changes into a playtest, where the [live runtime](live/README.md) replaces the code. See [setup, commands and limitations](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#reload-the-ui).
 
 ## Show a selection
 
@@ -90,7 +90,7 @@ Set `"agent": true` inside the `studioPreview` object, rebuild the plugin, resta
 
 ## How it works
 
-The [Studio runtime](plugin/README.md), [Node bridge](bridge/README.md) and [agent commands](agent/README.md) have separate owners.
+The [Studio runtime](plugin/README.md), [Node bridge](bridge/README.md), [live runtime](live/README.md) and [agent commands](agent/README.md) have separate owners.
 
 The temporary module tree includes client and shared Luau modules and ordinary JSON imports. When a client sync fails after a shared edit, the next successful sync still requests a full reload.
 
@@ -98,6 +98,6 @@ The temporary module tree includes client and shared Luau modules and ordinary J
 
 The normal build and export use the original project. The dock does not insert a permanent GUI into StarterGui.
 
-[plugin.project.json](plugin.project.json) builds [plugin.server.luau](plugin/plugin.server.luau) and [Presence.luau](plugin/Presence.luau). Run `luau packages/cli/studio.test.luau` from the checkout to check snapshot validation.
+[plugin.project.json](plugin.project.json) builds [plugin.server.luau](plugin/plugin.server.luau) and [Presence.luau](plugin/Presence.luau). Run `luau packages/cli/studio.test.luau` from the checkout to check snapshot validation. `pnpm check:studio` also runs [studio-live.test.luau](../studio-live.test.luau), which checks how saves reach a playtest.
 
 To verify in Studio, edit a label, change its CSS, move and clear a cursor, then close and reopen the dock. Check that only one preview is active and that Play still mounts the game UI.

@@ -132,3 +132,101 @@ assert(Reload.resetPart(view, "hud") and not Reload.resetPart(view, "menu"))
 view.dirty = true
 assert(not Reload.resetPart(view, "hud") and resets == 1)
 print("Dock input cleanup, service routing and reload priority passed")
+
+local Plan = require("./studio/live/Plan")
+local function graph(edges)
+	local records = {}
+	for name in edges do records[name] = { imports = {}, importers = {}, entry = name == "main" } end
+	for name, imports in edges do
+		for _, dependency in imports do
+			records[name].imports[dependency] = true
+			records[dependency].importers[name] = true
+		end
+	end
+	return records
+end
+local modules = graph({ main = { "App" }, App = { "Card", "store" }, Card = { "colors" }, colors = {}, store = { "colors" } })
+local components = { App = true, Card = true }
+local function isComponent(record) return components[record.name] end
+for name, record in modules do record.name = name end
+assert(table.concat(Plan.order(modules, { Card = true }, isComponent), " ") == "Card")
+local order = Plan.order(modules, { colors = true }, isComponent)
+assert(#order == 4 and order[1] == "colors" and order[4] == "App", "dependencies run first, up to the components")
+assert(Plan.order(modules, { main = true }, isComponent) == nil, "a start script needs a restart")
+assert(Plan.order(modules, { store = true }, function() return false end) == nil)
+local circle = graph({ a = { "b" }, b = { "a" } })
+assert(#Plan.order(circle, { a = true }, function() return false end) == 2)
+
+local Refresh = require("./studio/live/Refresh")
+local MEMO, FORWARD, CONTEXT = {}, {}, {}
+local forced, seenDeps = 0, nil
+local React = {
+	createElement = function(kind, props) return { type = kind, props = props } end,
+	useReducer = function(_, start) return start, function() forced += 1 end end,
+	useLayoutEffect = function(run) run() end,
+	useEffect = function(_, deps) seenDeps = deps end,
+	useMemo = function(run) return run() end, useCallback = function(run) return run end, useImperativeHandle = function() end,
+	memo = function(kind, compare) return { ["$$typeof"] = MEMO, type = kind, compare = compare } end,
+	forwardRef = function(render) return { ["$$typeof"] = FORWARD, render = render } end,
+	createContext = function(value) return { ["$$typeof"] = CONTEXT, value = value } end,
+}
+local refresh = Refresh.new(React)
+local function batch(run) run() end
+local function version(label)
+	return function(props)
+		React.useEffect(function() end, { props.id })
+		return label .. props.id
+	end
+end
+local pending = {}
+local Card = refresh.register("Card", "Card", version("one "), "useEffect", pending)
+local body = Card({ id = "a" })
+assert(body.type(body.props) == "one a" and #seenDeps == 2, "deps carry the version")
+local firstVersion = seenDeps[2]
+assert(refresh.register("Card", "Card", version("two "), "useEffect", pending) == Card and #pending == 1, "identity is stable")
+assert(refresh.commit(pending, batch) and forced == 1, "mounted components draw again")
+local again = Card({ id = "a" })
+assert(again.type == body.type and again.type(again.props) == "two a", "same hooks keep the state")
+assert(seenDeps[2] ~= firstVersion, "effects run again with new code")
+pending = {}
+refresh.register("Card", "Card", version("three "), "useEffect,useState", pending)
+assert(not refresh.commit(pending, batch) and Card({ id = "a" }).type ~= body.type, "other hooks start the state again")
+pending = {}
+refresh.register("Panel", "Panel", version("p"), "useTheme+", pending)
+refresh.register("Panel", "Panel", version("p"), "useTheme+", pending)
+assert(refresh.commit(pending, batch, false) and refresh.commit(pending, batch, true), "unmounted components have no state to lose")
+local Theme = React.createContext("dark")
+assert(refresh.register("Theme", "Theme", Theme, "", pending) == Theme)
+assert(refresh.register("Theme", "Theme", React.createContext("light"), "", pending) == Theme, "consumers keep their provider")
+local Row = refresh.register("Row", "Row", React.memo(function() return "row" end), "", pending)
+pending = {}
+assert(refresh.register("Row", "Row", React.memo(function() return "new row" end), "", pending) == Row and not pending.replaced)
+refresh.register("Row", "Row", function() return "plain" end, "", pending)
+assert(pending.replaced, "a different kind of component needs new importers")
+assert(refresh.accepts({ Card = Card, Theme = Theme }) and not refresh.accepts({ Card = Card, size = 4 }))
+assert(not refresh.accepts({}) and not refresh.accepts(nil))
+assert(not refresh.broken())
+for _, hooks in { "", "useState" } do
+	pending = {}
+	local crash = refresh.register("Crash" .. hooks, "Crash", function() error("boom", 0) end, hooks, pending)({})
+	assert(not pcall(crash.type, crash.props) and refresh.broken(), "a crash while drawing is noticed")
+	refresh.register("Crash" .. hooks, "Crash", function() return "ok" end, hooks, pending)
+	refresh.commit(pending, batch)
+	assert(crash.type(crash.props) == "ok" and not refresh.broken())
+end
+-- React keeps `ref` for itself: it never reaches a component as a prop.
+local plainElement = React.createElement
+React.createElement = function(kind, props)
+	props = table.clone(props)
+	local ref = props.ref
+	props.ref = nil
+	return plainElement(kind, props), ref
+end
+local strict = Refresh.new(React)
+for _, hooks in { "", "useState" } do
+	local Input = strict.register("Input" .. hooks, "Input", React.forwardRef(function(_, ref) return ref end), hooks, {})
+	local drawn = Input.render({}, "the ref")
+	while type(drawn) == "table" do drawn = drawn.type(drawn.props) end
+	assert(drawn == "the ref", "forwardRef components receive their ref")
+end
+print("Live reload planning and component refresh passed")

@@ -1,4 +1,4 @@
--- Isolated roblox-ts runtime shared by the dock and the opt-in Play harness.
+-- Isolated roblox-ts runtime for the dock.
 local Reload = {}
 
 local function clone(source, parent, name)

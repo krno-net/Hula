@@ -87,7 +87,7 @@ Use `studioPreview.preserveState` with `usePreviewState` for values you want to 
 const [expanded, setExpanded] = usePreviewState<boolean>("inventory.expanded", true);
 ```
 
-Import the hook from `@hula/core`. It behaves like local state in gameplay. Preview and the optional Play harness can restore values of the same type.
+Import the hook from `@hula/core`. It behaves like local state in gameplay. Preview can restore values of the same type. [Live Play](LIVE_PLAY.md) keeps ordinary React state, so it does not need the hook.
 
 - Store strings, numbers or booleans. Keep secrets out of the store.
 - Each session holds up to 128 keys. Each key can use up to 80 bytes.

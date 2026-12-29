@@ -55,7 +55,23 @@ Check the CLI version with `bun run hula --version`. The v0.2.1 release has prev
 
 Click inside the dock before trying a shortcut. Use Hula’s input helpers and ignore processed keys while typing. Drag sliders and check that releasing or switching focus ends the drag. With the updated CLI, use `bun run hula reload client` to remount client modules or `bun run hula reload part hud` to reset a named `ReloadBoundary`. A part reset keeps sibling state and uses the currently loaded code.
 
-Check the [Play reload limitations](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#reload-during-play) before enabling `studioPreview.play`. The development harness replaces normal client startup with the named App for a trusted test session. Leave it off for gameplay checks.
+## Change the game while it runs
+
+Do not stop and start Play for each edit. With `"studioPreview": { "play": true }`, v0.7.0 or newer and the matching plugin, every save reaches the running game. Component state, the character and the server stay. Use `"play": "server"` to restart server code in place too.
+
+With Roblox’s Studio MCP server, call Hula through `execute_luau` on the `Client`:
+
+```lua
+local live = game:GetService("ReplicatedStorage").HulaHot.Live
+return game:GetService("HttpService"):JSONEncode(live:Invoke("find", "Buy"))
+```
+
+1. `Invoke("status")` gives `updates`. Edit the file in `src/`, then `Invoke("wait", updates)` until the change is in. Read `last.ok` and `last.message`.
+2. `Invoke("find", "Buy")` or `Invoke("find", "#shop")` gives `x` and `y` for `user_mouse_input`, and the styles and CSS rules of the element.
+3. Use the control, take a `screen_capture` and look at it. Read `get_console_output` after a failure.
+4. `Invoke("restart")` starts the client code again.
+
+Put connections and timers in effects or at the top of a module, where they are unloaded for you. Undo `BindAction` and `BindToRenderStep` with `onUnload` from `@hula/core`. See [what is unloaded](https://github.com/krno-net/Hula/blob/main/docs/LIVE_PLAY.md#what-is-unloaded).
 
 ## Verify UI changes
 

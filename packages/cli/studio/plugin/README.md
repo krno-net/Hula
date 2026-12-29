@@ -4,7 +4,7 @@
 
 ## Register modules
 
-Register dock modules in [plugin.project.json](../plugin.project.json). Rojo embeds the shared [protocol](../protocol.json). The development project supplies [Play.luau](Play.luau) and [Reload.luau](Reload.luau) to the optional Play harness.
+Register dock modules in [plugin.project.json](../plugin.project.json). Rojo embeds the shared [protocol](../protocol.json). [Live.luau](Live.luau) also runs in the playtest. It writes changes from Edit there and calls the [live runtime](../live/README.md).
 
 ## Verify the plugin
 

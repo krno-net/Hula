@@ -42,7 +42,7 @@ export async function startDev(run, cwd = process.cwd(), config = {}, setPort) {
 			process.prependOnceListener("exit", close);
 			console.log("Studio preview enabled. Connect Rojo, then click Plugins > Hula > Preview in a trusted place.");
 			console.log("Run hula reload client to remount the UI or hula reload full to refresh shared modules and packages.");
-			if (options.play) console.log("Studio Play reload uses App instead of main.client startup. Use a disposable test place.");
+			if (options.play) console.log("Live Play is on. Start Play once and keep saving: changes reach the running game.");
 		}
 		const args = preview ? ["serve", preview.path] : ["serve"];
 		if (autoPort) args.push("--port", String(port));

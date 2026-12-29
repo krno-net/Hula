@@ -1,21 +1,12 @@
 // Serve fresh ModuleScripts through Rojo. Only the disposable dev tree gets a different TS bootstrap.
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, watch, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { liveFiles } from "./live.mjs";
 import { sourceIndex } from "./source-index.mjs";
 import { openSignal, signals, updateSignal } from "../../dev/session-files.mjs";
 
-const plugin = join(dirname(fileURLToPath(import.meta.url)), "../plugin");
 const runtime = 'local TS = require(game:GetService("ReplicatedStorage"):WaitForChild("rbxts_include"):WaitForChild("RuntimeLib"))';
-const playMain = `if game:GetService("RunService"):IsStudio() then
-	local live = game:GetService("ReplicatedStorage"):WaitForChild("HulaLive", 15)
-	assert(live, "Connect the Hula dev project before starting Play")
-	require(assert(live:WaitForChild("Play", 10))).start(script, live)
-	return
-end
-`;
-
 export function requestReload(cwd, args) {
 	const [scope = "full", part] = args;
 	const named = scope === "part" && args.length === 2 && /^[\w-]{1,64}$/.test(part);
@@ -51,34 +42,26 @@ function previewModule(name) {
 	return name.endsWith(".json") && !/\.(meta|model|project)\.json$/.test(name);
 }
 
-function mirror(from, to, game) {
+// Keep a converted copy of a compiler output folder. Returns whether anything changed.
+export function mirror(from, to, convert) {
 	mkdirSync(to, { recursive: true });
-	if (game) mkdirSync(game);
 	let previous = new Map();
 	return () => {
 		const files = new Map();
 		if (existsSync(from)) scan(from, files);
 		let changed = false;
 		for (const name of previous.keys()) {
-			if (files.has(name)) continue;
+			if (files.has(name) || !convert.accepts(name)) continue;
 			rmSync(join(to, name), { force: true });
-			if (game) rmSync(join(game, name), { force: true });
-			if (previewModule(name)) changed = true;
+			// An empty folder would stay beside a module that took its name.
+			for (let dir = dirname(join(to, name)); dir !== to && !readdirSync(dir).length; dir = dirname(dir)) rmdirSync(dir);
+			changed = true;
 		}
 		for (const [name, stamp] of files) {
-			if (previous.get(name) === stamp) continue;
-			const source = join(from, name);
-			if (game) {
-				const dest = join(game, name);
-				mkdirSync(dirname(dest), { recursive: true });
-				const bytes = readFileSync(source);
-				writeFileSync(dest, /^main\.client\.luau?$/.test(name) ? playMain + bytes.toString() : bytes);
-			}
-			if (!previewModule(name)) continue;
+			if (previous.get(name) === stamp || !convert.accepts(name)) continue;
 			const dest = join(to, name);
 			mkdirSync(dirname(dest), { recursive: true });
-			const content = readFileSync(source, "utf8");
-			writeFileSync(dest, name.endsWith(".json") ? content : isolatedModule(content));
+			writeFileSync(dest, convert.read(name, readFileSync(join(from, name))));
 			changed = true;
 		}
 		previous = files;
@@ -86,14 +69,19 @@ function mirror(from, to, game) {
 	};
 }
 
-export function openReload(cwd, temp, options) {
+const isolated = {
+	accepts: previewModule,
+	read: (name, bytes) => name.endsWith(".json") ? bytes : isolatedModule(bytes.toString()),
+};
+
+export function openReload(cwd, temp, options, roots = []) {
 	const sources = join(temp, "sources.txt");
 	const updateSources = () => writeFileSync(sources, JSON.stringify(options.inspector === false ? {} : sourceIndex(cwd)));
 	updateSources();
 	const client = join(temp, "Client"), shared = join(temp, "Shared");
-	const game = options.play ? join(temp, "game") : undefined;
-	const syncClient = mirror(join(cwd, "out/client"), client, game);
-	const syncShared = mirror(join(cwd, "out/shared"), shared);
+	const syncClient = mirror(join(cwd, "out/client"), client, isolated);
+	const syncShared = mirror(join(cwd, "out/shared"), shared, isolated);
+	const syncGame = roots.map((root) => mirror(join(cwd, root.out), root.dir, liveFiles));
 	const request = openSignal(cwd, signals.reload, "full:" + randomUUID());
 	let timer, watcher, pending, lastError, closed = false;
 	function stop() {
@@ -108,6 +96,7 @@ export function openReload(cwd, temp, options) {
 	// pending request until the revision file is successfully published.
 	let scope, first = true;
 	const update = () => {
+		for (const sync of syncGame) sync();
 		if (syncShared()) scope = "full";
 		if (syncClient() && !scope) scope = "client";
 		if (!scope) return;
@@ -150,7 +139,7 @@ export function openReload(cwd, temp, options) {
 			fallback();
 		}
 		return {
-			stop, game, sources,
+			stop, sources,
 			live: {
 				$className: "Folder",
 				$attributes: { Entry: options.entry, Styles: options.styles, PreserveState: options.preserveState },
@@ -161,24 +150,4 @@ export function openReload(cwd, temp, options) {
 		stop();
 		throw error;
 	}
-}
-
-// A Play client cannot access ServerStorage. Keep agent and cursor channels server-only.
-export function playTree(tree, cwd, reload) {
-	const client = tree.StarterPlayer.StarterPlayerScripts.TS;
-	if (tree.ReplicatedStorage.HulaLive || Object.keys(client).length !== 1 || client.$path !== "out/client" ||
-		!["main.client.luau", "main.client.lua"].some((name) => existsSync(join(reload.game, name)))) {
-		throw new Error("Play reload requires the starter out/client mapping, main.client.tsx and a free ReplicatedStorage.HulaLive.");
-	}
-	function paths(node) {
-		if (!node || typeof node !== "object") return;
-		if (typeof node.$path === "string") node.$path = resolve(cwd, node.$path);
-		for (const [name, child] of Object.entries(node)) if (!name.startsWith("$")) paths(child);
-	}
-	paths(tree);
-	client.$path = reload.game;
-	tree.ReplicatedStorage.HulaLive = {
-		...reload.live, Play: { $path: join(plugin, "Play.luau") }, Reload: { $path: join(plugin, "Reload.luau") },
-	};
-	return tree;
 }

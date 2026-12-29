@@ -5,6 +5,7 @@
 		"DevTools": { "$path": "plugin/DevTools.luau" },
 		"Input": { "$path": "plugin/Input.luau" },
 		"Reload": { "$path": "plugin/Reload.luau" },
+		"Live": { "$path": "plugin/Live.luau" },
 		"Protocol": { "$path": "protocol.json" },
 		"Agent": { "$path": "plugin/Agent.luau" },
 		"Inspect": { "$path": "plugin/Inspect.luau" },

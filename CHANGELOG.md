@@ -4,6 +4,19 @@ All notable changes to Hula are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-29
+
+### Live Play
+
+- Save a file and the running playtest takes the change. Components keep their state, stylesheets restyle in place, and other code restarts inside the same session. See [Update the game while you play](docs/LIVE_PLAY.md).
+- Old code is unloaded first: connections, loops, delayed calls, created instances and mounted UI. `onUnload` from `@hula/core` covers engine bindings.
+- `studioPreview.play` now runs your normal `main.client` startup instead of mounting `App`. Set it to `"server"` to restart server code in place as well.
+- Code that does not compile or fails to load leaves the old version running. A crash while drawing recovers on the next save.
+- Agents can find elements, read their styles and wait for an update in the running game.
+- Builds, exports and published games contain none of this.
+
+The new Studio plugin is required. Replace the old one when you upgrade and restart Studio.
+
 ## [0.6.0] - 2026-12-29
 
 ### Agent lab

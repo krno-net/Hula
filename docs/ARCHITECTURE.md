@@ -52,7 +52,7 @@ It checks declared dependencies and uses TypeScript symbols to distinguish servi
 
 The [Studio check](../scripts/check-studio.mjs) needs `luau-compile`, `luau` and `rojo`. It checks ModuleScript names, source paths and direct imports against the Rojo sourcemap.
 
-It compiles every plugin source, including the Play harness, runs the headless Luau tests and builds `dist/HulaPreview.checked.rbxm`. The Play harness is synced separately from the dock plugin.
+It compiles every plugin source and the [live runtime](../packages/cli/studio/live/README.md), runs the headless Luau tests and builds `dist/HulaPreview.checked.rbxm`. The dev project syncs the live runtime. It is not part of the plugin.
 
 ### Runtime checks
 

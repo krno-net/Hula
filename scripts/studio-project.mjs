@@ -11,7 +11,6 @@ export function checkStudioProject(root, sources) {
 	}
 	check("Protocol", "protocol.json");
 	for (const [path, text] of sources) {
-		if (path === "plugin/Play.luau") continue;
 		if (path !== entry) check(path.slice("plugin/".length).replace(/\.luau?$/, ""), path);
 		// The dock uses direct script.Name or script.Parent.Name imports.
 		for (const [, parent, name] of text.matchAll(/\brequire\(\s*script\.(Parent\.)?(\w+)\s*\)/g)) {

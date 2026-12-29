@@ -297,8 +297,8 @@ export function HulaProvider({
 		return `${revision}|${cssRevRef.current}|${viewport.X}x${viewport.Y}`;
 	}, [styles, css, font, icons, revision, viewport, reducedMotion]);
 	const doc = docRef.current!;
-	doc.engine.inspectRules = previewSources !== undefined;
-	doc.previewSources = previewSources;
+	doc.previewSources = previewSources ?? DocumentRegistry.devSources;
+	doc.engine.inspectRules = doc.previewSources !== undefined;
 	doc.previewState = previewState;
 	doc.scale = resolvedScale;
 	doc.randomizeNames = randomizeNames === true;

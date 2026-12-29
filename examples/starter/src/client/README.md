@@ -1,6 +1,6 @@
 # Client entry points
 
-[Docs.tsx](Docs.tsx) opens the [component index](docs/README.md) in the starter’s Studio preview and development Play harness. Use the printed Rojo port in a disposable place. See [starter setup](../../README.md).
+[Docs.tsx](Docs.tsx) opens the [component index](docs/README.md) in the starter’s Studio preview. Use the printed Rojo port in a disposable place. See [starter setup](../../README.md).
 
 ## Run the game
 

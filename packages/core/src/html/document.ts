@@ -28,6 +28,8 @@ interface PreviewElement {
 }
 
 export class DocumentRegistry {
+	/** Set by the Studio dev runtime to explain elements in a playtest. Never set in a published game. */
+	static devSources?: ReadonlyMap<string, string>;
 	previewSources?: ReadonlyMap<string, string>;
 	readonly previewElements = new Map<GuiObject, PreviewElement>();
 	previewState?: Map<string, string | boolean | number>;

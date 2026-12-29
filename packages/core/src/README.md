@@ -19,6 +19,7 @@ For example, a [text fit issue](../../../docs/TYPOGRAPHY.md) can originate in th
 | [input.ts](input.ts) | Keyboard, pointer and focus events for gameplay and the Studio dock |
 | [errorBoundary.tsx](errorBoundary.tsx) | React error boundary isolating render failures |
 | [cn.ts](cn.ts) | Class name joining helper |
+| [unload.ts](unload.ts) | `onUnload` cleanup for live Play |
 | [spec.ts](spec.ts) | Programmatic `HULA_WEB_PARITY_SPEC` constants |
 
 

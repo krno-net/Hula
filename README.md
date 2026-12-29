@@ -52,7 +52,8 @@ Open **Plugins → Hula → Preview** to interact with your UI in Edit mode. You
 [Set up Studio preview](docs/STUDIO_PREVIEW.md) with v0.2.1 or newer. Keep the CLI, core and plugin on the same version.
 
 - **Test input.** Click inside Preview to try shortcuts and drag controls.
-- **Reload the UI.** With v0.4.0 or newer, [reset a panel or the whole UI](docs/STUDIO_PREVIEW.md#reload-the-ui). The optional [Play harness](docs/STUDIO_PREVIEW.md#reload-during-play) runs separately.
+- **Reload the UI.** With v0.4.0 or newer, [reset a panel or the whole UI](docs/STUDIO_PREVIEW.md#reload-the-ui).
+- **Update a running game.** Start Play once. [Live Play](docs/LIVE_PLAY.md) swaps saved components with their state, unloads old code and restarts scripts in place.
 - **Inspect a layout.** Use [Studio DevTools](docs/DEVTOOLS.md) in v0.5.0 or newer to find an element’s TSX source, try CSS and compare device sizes.
 
 ### Agent lab
@@ -156,10 +157,10 @@ const handle = mount(<Counter />, {
 
 ### Create a project with Bun
 
-Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.6.0) to create a project in a new or empty folder.
+Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.7.0) to create a project in a new or empty folder.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.6.0/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.7.0/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
@@ -180,14 +181,14 @@ bun run create-hula ../my-game
 
 ### Live development and hot reload
 
-Upgrading a Bun project from v0.5.2 or earlier? Stop the dev server, run `bun run update:hula --to v0.6.0` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
+Upgrading a Bun project from v0.6.0 or earlier? Stop the dev server, run `bun run update:hula --to v0.7.0` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
 
 1. In a trusted app, set `"studioPreview": true` in `hula.json`. Preserve any custom preview settings.
 2. Run `bun run hula studio-plugin` once per plugin version. Move `HulaPreview.rbxm` to Studio’s **Plugins Folder** and restart Studio.
 3. Start or restart `bun dev`. Connect the Rojo plugin to the address it prints. Open **Plugins → Hula → Preview** in Edit mode. Leave `LoadStringEnabled` off.
 4. Save a label change in `src/client/App.tsx`. The dock remounts the client UI and resets its state. Edit CSS under `src/shared/styles` to see styles update independently. Use Play separately to check player data and gameplay.
 
-For a stale preview, click **Reload** in the Hula toolbar or run `bun run hula reload full` in another terminal. [Choose a reload scope](docs/STUDIO_PREVIEW.md#reload-the-ui) to reset a single panel or just the client. The experimental [Play option](docs/STUDIO_PREVIEW.md#reload-during-play) replaces normal client startup for UI testing. Leave it off when testing game initialization.
+For a stale preview, click **Reload** in the Hula toolbar or run `bun run hula reload full` in another terminal. [Choose a reload scope](docs/STUDIO_PREVIEW.md#reload-the-ui) to reset a single panel or just the client. To update a running game, turn on [Live Play](docs/LIVE_PLAY.md).
 
 Try `bun run hula cursor Lead welcome editing` in another terminal to highlight the starter card. For inspection, screenshots and input, [connect an agent with the CLI or MCP](docs/AGENT_UPDATE.md#connect-the-preview). The [Hula Cloud loader](docs/AGENT_UPDATE.md#hula-cloud-hot-reload) is a separate option for projects that already use `loadstring`.
 
@@ -233,7 +234,7 @@ Release projects pin `@hula/core` and `hula` to the same GitHub tag. The CLI cac
 ```sh
 hula update --check      # Check for a newer release
 hula update              # Update both packages and install
-hula update --to v0.6.0  # Pin a specific release
+hula update --to v0.7.0  # Pin a specific release
 ```
 
 ### CLI commands

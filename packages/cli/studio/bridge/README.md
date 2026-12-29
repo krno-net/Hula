@@ -2,7 +2,7 @@
 
 [preview.mjs](preview.mjs) creates a temporary Rojo project and closes its channels when development stops.
 
-Edit mode references the original project. The Play harness replaces the client mapping and links the starter’s `out/shared/` folder into the temporary project so Rojo applies the CSS text rule. Shutdown removes the temporary project and link. The compiler owns the original output folder. Check for stylesheet `StringValue` objects in the Play place when changing this mapping.
+Edit mode references the original project. With `studioPreview.play`, [live.mjs](live.mjs) points each compiled folder at a converted copy inside the temporary project and adds the [live runtime](../live/README.md). [live-source.mjs](live-source.mjs) does the conversion as pure text. Rojo applies its sync and ignore rules only below the serving project, so the copies include CSS and other paths go through a link to the real project. Shutdown removes the link, then the temporary project. The compiler owns the original output folder.
 
 | Channel | Purpose |
 | --- | --- |

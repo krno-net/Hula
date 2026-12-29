@@ -1,6 +1,11 @@
 -- Open only on an explicit click. Requiring the connected app executes trusted project code.
 local RunService = game:GetService("RunService")
-if not RunService:IsEdit() then return end
+local Live = require(script.Live)
+if not RunService:IsEdit() then
+	Live.play()
+	return
+end
+local stopLive = Live.edit()
 
 local limits = require(script.Protocol).limits
 local Presence = require(script.Presence)
@@ -197,6 +202,7 @@ local click = button.Click:Connect(function()
 	widget.Enabled = not widget.Enabled
 end)
 plugin.Unloading:Connect(function()
+	stopLive()
 	click:Disconnect()
 	visibility:Disconnect()
 	reset()

@@ -7,7 +7,7 @@ Create an app, add components, sync edits with Rojo or export a Luau bundle.
 Use Bun and Node.js 20 or newer. Put `rojo` on `PATH` for live sync. Start in the parent of a new or empty project folder.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.6.0/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.7.0/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
@@ -28,7 +28,7 @@ Use `bun run add sidebar resizable` from a generated app with the matching CLI a
 
 ## Stop a dev session
 
-In a new v0.6.0 project, run `bun run stop` in another terminal in the same project. Older projects can use `bun run hula stop` after updating the CLI. See [stop and restart](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#stop-and-restart) for the script and legacy crash recovery.
+In a new v0.7.0 project, run `bun run stop` in another terminal in the same project. Older projects can use `bun run hula stop` after updating the CLI. See [stop and restart](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#stop-and-restart) for the script and legacy crash recovery.
 
 ## Agent setup and hot reload
 
@@ -48,7 +48,7 @@ The [app guide](https://github.com/krno-net/Hula/blob/main/packages/cli/scaffold
 | `bun run hula reload client` | Remount client code while keeping shared modules. |
 | `bun run hula reload full` | Refresh the UI and dependencies. |
 
-These commands require v0.4.0 or newer. Rebuild the local plugin when switching versions. Read [Studio input and reloads](https://github.com/krno-net/Hula/blob/main/packages/cli/studio/README.md#input-and-reloads) before enabling the Play harness.
+These commands require v0.4.0 or newer. Rebuild the local plugin when switching versions. Read [Studio input and reloads](https://github.com/krno-net/Hula/blob/main/packages/cli/studio/README.md#input-and-reloads). Use [live Play](https://github.com/krno-net/Hula/blob/main/docs/LIVE_PLAY.md) to update a running game.
 
 ## Studio DevTools
 

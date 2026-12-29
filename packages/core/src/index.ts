@@ -9,6 +9,7 @@ export { DEFAULT_ICON_NAMES, IconRegistry, type IconSet, type RemoteIconOptions,
 export { PresenceManager, type AgentPresence, type PresenceState } from "./html/presence";
 export { ScrollManager } from "./html/scroll";
 export { HULA_WEB_PARITY_SPEC } from "./spec";
+export { onUnload } from "./unload";
 export {
 	parseHtml,
 	resolveUrl,

@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,8 @@ import { createProject } from "./scaffold/project.mjs";
 import { startDev } from "./dev/server.mjs";
 import { devStatus, ownDev, stopDev } from "./dev/session.mjs";
 import { openPreview, previewOptions } from "./studio/bridge/preview.mjs";
+import { liveSource } from "./studio/bridge/live-source.mjs";
+import { liveTree } from "./studio/bridge/live.mjs";
 import { isolatedModule, requestReload } from "./studio/bridge/reload.mjs";
 import { openPresence, updateCursor } from "./studio/bridge/presence.mjs";
 import {
@@ -122,26 +124,47 @@ test("Reload isolates compiler imports, changes scope and keeps Play out of norm
 	writeFileSync(join(dir, "out/shared/Colors.json"), '{"accent":"blue"}');
 	writeFileSync(join(dir, "out/shared/Colors.meta.json"), '{}');
 	const options = previewOptions({studioPreview:{play:true, agent:true}});
-	assert.throws(() => openPreview(dir, options), /main.client/);
+	assert.throws(() => previewOptions({studioPreview:{play:"client"}}), /"server"/);
 	writeFileSync(main, "print('normal startup')");
 	const preview = openPreview(dir, options);
 	try {
-		const { tree, syncRules } = JSON.parse(read(preview.path));
+		const { tree, syncRules, globIgnorePaths } = JSON.parse(read(preview.path));
+		const until = async (check) => {
+			for (let i = 0; i < 50 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 50));
+			assert.ok(check());
+		};
 		// Rojo only applies custom text rules to files inside the serving project's directory.
 		const shared = tree.ReplicatedStorage.TS.$path;
-		assert.equal(dirname(shared), dirname(preview.path));
+		assert.ok(shared.startsWith(dirname(preview.path)));
 		assert.notEqual(dirname(preview.path), join(dir, "out"));
-		const css = join(dir, "out/shared/app.css");
-		writeFileSync(css, ".app { color: red; }");
-		assert.equal(read(join(shared, "app.css")), read(css));
-		writeFileSync(css, ".app { color: blue; }");
-		assert.equal(read(join(shared, "app.css")), read(css));
-		assert.deepEqual(syncRules, [{ pattern: "*.css", use: "text" }]);
-		const live = tree.ReplicatedStorage.HulaLive;
+		const css = join(dir, "out/shared/app.css"), servedCss = join(shared, "app.css");
+		for (const color of ["red", "blue"]) {
+			writeFileSync(css, `.app { color: ${color}; }`);
+			await until(() => existsSync(servedCss) && read(servedCss) === read(css));
+		}
+		// The rules also cover files Rojo reaches through the link to the real project.
+		assert.deepEqual(syncRules, [{ pattern: "*.css", use: "text" }, { pattern: "project/*.css", use: "text" }]);
+		assert.ok(globIgnorePaths.includes("**/package.json") && globIgnorePaths.includes("project/**/package.json"));
+		assert.equal(tree.ReplicatedStorage.rbxts_include.$path, join(dirname(preview.path), "project/include"));
+		// A folder that becomes a module of the same name leaves nothing behind.
+		const menu = join(dir, "out/shared/menu"), served = join(shared, "menu");
+		mkdirSync(menu);
+		writeFileSync(join(menu, "init.luau"), "return 1");
+		await until(() => existsSync(join(served, "init.luau")));
+		rmSync(menu, { recursive: true });
+		writeFileSync(menu + ".luau", "return 2");
+		await until(() => existsSync(served + ".luau") && !existsSync(served));
+		const live = tree.ServerStorage.HulaPreview.Live;
+		const hot = tree.ReplicatedStorage.HulaHot;
+		assert.deepEqual(JSON.parse(hot.$attributes.Roots), [
+			{ path: ["ReplicatedStorage", "TS"], name: "shared" },
+			{ path: ["StarterPlayer", "StarterPlayerScripts", "TS"], name: "client" },
+		]);
+		assert.ok(existsSync(join(hot.$path, "init.luau")) && existsSync(hot.Sources.$path));
 		assert.ok(tree.ServerStorage.HulaPreview.AgentRequest);
 		assert.equal(live.AgentRequest, undefined);
 		assert.equal(live.Agents, undefined);
-		assert.match(read(join(tree.StarterPlayer.StarterPlayerScripts.TS.$path, "main.client.luau")), /IsStudio\(\)/);
+		assert.match(read(join(tree.StarterPlayer.StarterPlayerScripts.TS.$path, "main.client.luau")), /HulaHot.*\.entry\(script/);
 		assert.equal(read(main), "print('normal startup')");
 		assert.equal(existsSync(join(live.Client.$path, "main.client.luau")), false);
 		assert.equal(read(join(live.Client.$path, "App.luau")), isolatedModule(body));
@@ -181,8 +204,48 @@ test("Reload isolates compiler imports, changes scope and keeps Play out of norm
 		preview.close();
 	}
 	assert.equal(existsSync(preview.path), false);
+	assert.equal(read(join(dir, "default.project.json")), original);
 	assert.equal(read(join(dir, "out/shared/app.css")), ".app { color: blue; }");
 	assert.throws(() => requestReload(dir, []), /Start hula dev/);
+});
+
+test("Live source changes only real type exports, and optional Rojo paths stay optional", () => {
+	const live = liveSource("Props.luau", 'export type Props = { a: number }\nlocal sample = [[\nexport type Fake = {}\n]]\nreturn sample\n');
+	assert.match(live, /\) type Props = /);
+	assert.match(live, /\nexport type Fake = /);
+	const tree = liveTree({ ReplicatedStorage: { Extra: { $path: { optional: "extra" } }, Core: { $path: "../core" } } }, "/work/app", "/tmp/x/project", []);
+	assert.deepEqual(tree.ReplicatedStorage.Extra.$path, { optional: join("/tmp/x/project", "extra") });
+	assert.equal(tree.ReplicatedStorage.Core.$path, resolve("/work/core"));
+});
+
+test("Live source wraps modules, names components and keeps line numbers", () => {
+	const lines = [
+		"--!strict", "-- Compiled with roblox-ts v3.0.0",
+		'local TS = require(game:GetService("ReplicatedStorage"):WaitForChild("rbxts_include"):WaitForChild("RuntimeLib"))',
+		'local Hula = TS.import(script, "core").Hula', "local Button = _ui.Button",
+		"local function useCount()", "\treturn useState(0)", "end",
+		"local function Card(props)", '\tlocal text = `end {if props.a then "}" else "`"}`', "\tlocal open = useState(false)", "\tuseCount()",
+		"\treturn Hula.createElement(\"div\", nil, [[", "local function Fake()", "]])", "end",
+		"local function Clamp(n)", "\treturn n", "end",
+		"local Row = memo(function()", "\treturn nil", "end)",
+		"return {", "\tCard = Card,", "}", "",
+	];
+	const source = lines.join("\n");
+	const live = liveSource("ui/Card.luau", source);
+	const out = live.split("\n");
+	assert.equal(out[0], "--!strict");
+	assert.match(out[2], /^return require\(.*HulaHot.*\.module\(script, function\(script, TS, require, Instance, \.\.\.\) $/);
+	assert.doesNotMatch(live, /RuntimeLib/);
+	assert.match(out[16], /^Card = TS\.hot\("Card", Card, "[0-9a-f]{10}\+"\) local function Clamp/);
+	assert.match(out[22], /^Row = TS\.hot\("Row", Row, ""\) return \{$/);
+	assert.equal(live.match(/TS\.hot\(/g).length, 2, "helpers, imports and text are left alone");
+	lines.forEach((line, i) => i !== 2 && line && assert.ok(out[i].endsWith(line), `line ${i + 1}`));
+	const signature = (text) => liveSource("Card.luau", text).match(/"Card", Card, "([^"]*)"/)[1];
+	assert.equal(signature(source), signature(source.replace("return n", "return n + 1")));
+	assert.notEqual(signature(source), signature(source.replace("useState(false)", "useState(true)")));
+	assert.notEqual(signature(source), signature(source.replace("return useState(0)", "return useRef(0)")));
+	assert.match(liveSource("main.client.luau", "print(1)"), /^require\(.*\.entry\(script, .* print\(1\)\nend\)\n$/);
+	assert.match(liveSource("Types.luau", "export type A = number\nreturn {}"), /\) type A = number\nreturn \{\}\nend\)/);
 });
 
 test("Studio preview relays only presence fields, expires the snapshot and cancels polling", async (t) => {

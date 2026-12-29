@@ -47,7 +47,7 @@ export function checkArchitecture(files) {
 		if (!file.startsWith("cli/registry/")) folders.add(dir);
 		graph.set(file, []);
 		if (file.endsWith(".luau")) {
-			if (!file.startsWith("cli/studio/plugin/") && !isTest(file)) errors.push(`${file}: unexpected plugin location`);
+			if (!/^cli\/studio\/(?:plugin|live)\//.test(file) && !isTest(file)) errors.push(`${file}: unexpected plugin location`);
 			continue;
 		}
 		for (const { spec, typeOnly } of imports(file, text, errors, isolated)) {

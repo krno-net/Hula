@@ -16,7 +16,7 @@ pnpm dev
 
 In a disposable Studio place, connect the Rojo plugin to the printed port. Press **Play** or use [Hula Preview](../../docs/STUDIO_PREVIEW.md) in Edit mode. Use **Ctrl+K** to find a component. Open **Code** for a short TSX example.
 
-The starter enables the [Play harness](../../docs/STUDIO_PREVIEW.md#reload-during-play) for development. To run the original gallery, stress test and browser in Play, set `studioPreview.play` to `false` in [hula.json](hula.json) and restart the server. The normal place build still uses [main.client.tsx](src/client/main.client.tsx).
+The starter turns on [live Play](../../docs/LIVE_PLAY.md). Play runs the gallery, stress test and browser from [main.client.tsx](src/client/main.client.tsx), and your edits reach the running game.
 
 Run `bun run stop` or `pnpm run stop` from another terminal in this folder to stop both watchers.
 

@@ -12,6 +12,7 @@
 
 - [Agent lab](AGENT_UPDATE.md#see-your-work-in-the-agent-lab) shows screens and films animations without Studio.
 - [Studio DevTools](DEVTOOLS.md) covers inspection, device sizes, local CSS edits and mock data.
+- [Update a running game](LIVE_PLAY.md) without restarting Play.
 - [Reload the UI](STUDIO_PREVIEW.md#reload-the-ui) or [recover a stopped session](STUDIO_PREVIEW.md#stop-and-restart).
 - [Agent Update](AGENT_UPDATE.md) explains agent setup, hot reload, [saved layouts and screenshots](AGENT_UPDATE.md#understand-the-evidence) and Cloud MCP tools.
 - [Preview settings and cursors](../packages/cli/studio/README.md) lists configuration options and agent controls.

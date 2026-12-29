@@ -12,7 +12,7 @@ The Bun initializer and `hula init` add `AGENTS.md` to new projects. Agents that
 - The [app guide](../packages/cli/scaffold/guide-app.md) covers Rojo, hot reload and visual checks.
 - The [module guide](../packages/cli/scaffold/guide-module.md) covers exports and testing in a host app.
 
-For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.6.0` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
+For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.7.0` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
 
 - **Project CLI v0.3.0 or newer, or a linked CLI** · Run `bun run hula agent setup`.
 - **Older project beside the Hula checkout** · Run `bun run ../Hula/packages/cli/hula.mjs agent setup`.
@@ -78,7 +78,7 @@ Keep the dev server running through both checks.
 2. **Check CSS.** Reopen the same screen. Edit a rule in `src/shared/styles` and verify the style changed in the dock.
 3. **If the preview is stale**, [choose a reload scope](STUDIO_PREVIEW.md#reload-the-ui). Confirm the result in Studio after sending the command.
 
-Use a separate Play session for player-dependent behavior.
+For player-dependent behavior, [update the running game](LIVE_PLAY.md#work-on-the-running-game-as-an-agent) in a Play session.
 
 ## Review an edit
 
