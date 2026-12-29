@@ -30,4 +30,4 @@ Benchmarks that only need basic Luau semantics can use the standalone [Luau shim
 
 Run `pnpm emulator` from the repository root to start the [starter demo](dev-server.ts). Run `bun test packages/emulator/session.test.ts` to check cleanup.
 
-The [core integration tests](../core/tests/roblox-emulator/README.md) and [Cloud snapshot runner](../cloud/src/snapshot-runner.ts) share the same [host modules](src/README.md). Emulation cannot verify Studio behavior.
+The [core integration tests](../core/tests/roblox-emulator/README.md) and [Cloud snapshot runner](../cloud/src/snapshot-runner.ts) and the [agent lab](lab/README.md) share the same [host modules](src/README.md). Emulation cannot verify Studio behavior.

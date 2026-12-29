@@ -1,0 +1,57 @@
+/* Native slots own the panel percentages and the divider hit area. */
+@layer components {
+  .resizable-panel-group {
+    width: 100%;
+    height: 10rem;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background-color: var(--card);
+    color: var(--card-foreground);
+  }
+
+  .resizable-panel,
+  .resizable-handle,
+  .resizable-grip-layer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    text-align: center;
+  }
+
+  .resizable-line {
+    width: 100%;
+    height: 100%;
+    background-color: var(--muted-foreground);
+  }
+
+  .resizable-grip {
+    width: 0.875rem;
+    height: 1.5rem;
+    background-color: var(--muted);
+    border: 1px solid var(--muted-foreground);
+    border-radius: var(--radius-sm);
+    color: var(--foreground);
+    text-align: center;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .resizable-handle[data-orientation="vertical"] .resizable-line { width: 1px; }
+  .resizable-handle[data-orientation="horizontal"] .resizable-line { height: 1px; }
+  .resizable-grip-layer[data-orientation="horizontal"] .resizable-grip {
+    width: 1.5rem;
+    height: 0.875rem;
+  }
+
+  .resizable-handle[data-state="hover"] .resizable-line,
+  .resizable-handle[data-state="active"] .resizable-line {
+    background-color: var(--foreground);
+  }
+
+  .resizable-handle[data-state="active"] .resizable-line {
+    outline: 2px solid var(--ring);
+  }
+}

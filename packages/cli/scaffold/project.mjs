@@ -281,6 +281,8 @@ export function createProject(targetDir, { isModule, registryDir, hulaVersion = 
 			rootDir: "src",
 			outDir: "out",
 			baseUrl: "src",
+			// A linked core brings its own copy of React's types, which roblox-ts would resolve outside this project.
+			...(local && { paths: { "@rbxts/react": ["../node_modules/@rbxts/react"] } }),
 		},
 	};
 

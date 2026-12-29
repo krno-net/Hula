@@ -15,6 +15,7 @@
 		"api.mjs",
 		"commands",
 		"dev",
+		"lab",
 		"studio",
 		"scaffold",
 		"distribution",

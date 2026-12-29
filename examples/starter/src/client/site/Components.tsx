@@ -1,9 +1,11 @@
-// Every shadcn-html component, live. The markup is shadcn-html's own (see each component's docs); Hula runs the
-// scripts those components ship with, so tabs, menus, dialogs and the rest work without code here.
+// Live examples of the markup-driven controls and editable TSX registry components.
 import React, { memo, useState } from "@rbxts/react";
 import { Hula } from "@hula/core";
 import { Calendar } from "../ui/calendar";
-import { Carousel } from "../ui/carousel";
+import {
+	AttachmentDemo, BubbleDemo, CarouselDemo, ChartDemo, CodeBlockDemo, CommandMenuDemo,
+	ContextMenuDemo, MarkerDemo, QuestionnaireDemo, ResizableDemo, SidebarDemo,
+} from "../Library";
 import { Combobox } from "../ui/combobox";
 import { CommandDialog } from "../ui/command";
 import { DatePicker } from "../ui/date-picker";
@@ -223,19 +225,6 @@ function Card() {
 	);
 }
 
-function CarouselDemo() {
-	const slide = (n: number) => (
-		<div class="card" style="display: flex; height: 10rem; align-items: center; justify-content: center">
-			<span style="font-size: 2rem; font-weight: 600">{tostring(n)}</span>
-		</div>
-	);
-	return (
-		<div style="width: 20rem">
-			<Carousel label="Numbers" indicator="dots" slides={[slide(1), slide(2), slide(3), slide(4), slide(5)]} />
-		</div>
-	);
-}
-
 function Checkboxes() {
 	return (
 		<div class="demo-stack">
@@ -297,7 +286,8 @@ function ComboboxDemo() {
 
 function CommandDemo() {
 	return (
-		<div class="demo-stack">
+		<div class="demo-stack library-example">
+			<CommandMenuDemo />
 			<button class="btn" data-variant="outline" command="show-modal" commandfor="demo-command">
 				Open command menu
 			</button>
@@ -314,23 +304,6 @@ function CommandDemo() {
 				]}
 			/>
 		</div>
-	);
-}
-
-function ContextMenu() {
-	return (
-		<>
-			<div class="context-menu-trigger" data-context-menu="demo-context">
-				Right click here
-			</div>
-			<div class="context-menu" id="demo-context" popover>
-				{["Back", "Forward", "Reload"].map((label) => (
-					<button key={label} class="context-menu-item" role="menuitem" onClick={() => toast(label)}>
-						{label}
-					</button>
-				))}
-			</div>
-		</>
 	);
 }
 
@@ -1076,23 +1049,27 @@ function Typography() {
 }
 
 /** [name, description, demo]. Names match `hula add <name>`. */
-const DEMOS: Array<[string, string, () => React.Element]> = [
+export const DEMOS: Array<[string, string, () => React.Element]> = [
 	["accordion", "Stacked headings that each reveal a section. data-type=single keeps one open.", Accordion],
 	["alert", "A callout for important information.", Alerts],
 	["alert-dialog", "A modal that asks for confirmation. Escape and the backdrop do not close it.", AlertDialog],
+	["attachment", "Open the file details or remove and restore the map.", AttachmentDemo],
 	["avatar", "An image with a fallback for the user.", Avatars],
 	["badge", "A small label.", Badges],
 	["breadcrumb", "The path to the current page.", Breadcrumb],
+	["bubble", "Messages aligned by sender with a reaction button.", BubbleDemo],
 	["button", "Variants and sizes.", Buttons],
 	["button-group", "Buttons joined into one control.", ButtonGroup],
 	["calendar", "A month grid to pick a day. React component in src/client/ui/calendar.tsx.", CalendarDemo],
 	["card", "Header, content and footer in one container.", Card],
-	["carousel", "One slide at a time. React component in src/client/ui/carousel.tsx.", CarouselDemo],
+	["carousel", "Swipe or use the arrows to move through the slides.", CarouselDemo],
+	["chart", "Sample monthly visits by device. Select a month to compare values.", ChartDemo],
 	["checkbox", "A box that is on or off.", Checkboxes],
+	["code-block", "Numbered code with line wrapping and diff markers.", CodeBlockDemo],
 	["collapsible", "One section that opens and closes.", Collapsible],
 	["combobox", "A button that opens a searchable list. React component in src/client/ui/combobox.tsx.", ComboboxDemo],
-	["command", "A command palette in a dialog. React component in src/client/ui/command.tsx.", CommandDemo],
-	["context-menu", "A menu at the pointer on right click.", ContextMenu],
+	["command", "Filter grouped actions inline or in a dialog.", CommandDemo],
+	["context-menu", "Right-click or activate the target to open its actions.", ContextMenuDemo],
 	["date-picker", "A date field that opens a calendar. React component in src/client/ui/date-picker.tsx.", DatePickerDemo],
 	["dialog", "A modal over the page. The backdrop and Escape close it.", Dialog],
 	["dropdown", "A menu from a button, with checkbox items.", Dropdown],
@@ -1100,16 +1077,20 @@ const DEMOS: Array<[string, string, () => React.Element]> = [
 	["image", "An image with a caption.", Image],
 	["input", "A text field, disabled and invalid.", Inputs],
 	["label", "A caption for a control.", Labels],
+	["marker", "Label a conversation break or show a status update.", MarkerDemo],
 	["navigation-menu", "Links with a dropdown panel.", NavigationMenu],
 	["number-input", "A number field with step buttons.", NumberInput],
 	["pagination", "Page links.", Pagination],
 	["popover", "Floating content anchored to a button.", Popover],
 	["progress", "How far along a task is.", Progress],
+	["questionnaire", "Plan a route with single choice, free text and optional gear.", QuestionnaireDemo],
 	["radio", "Pick one of a set.", Radios],
+	["resizable", "Drag the divider or select it and use the arrow keys.", ResizableDemo],
 	["scroll-area", "A box that scrolls its content.", ScrollArea],
 	["select", "Pick one value from a list.", Select],
 	["separator", "A line between content, horizontal or vertical.", Separator],
 	["sheet", "A dialog that slides in from an edge.", Sheet],
+	["sidebar", "A composable, themeable and customizable sidebar component.", SidebarDemo],
 	["skeleton", "A placeholder while content loads.", Skeleton],
 	["slider", "Pick a value in a range.", Slider],
 	["spinner", "A loading indicator.", Spinner],

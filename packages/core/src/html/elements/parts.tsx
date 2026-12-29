@@ -1,5 +1,5 @@
 // Cohesive JSX builders for element decorations, native controls (TextBox, Range, Progress, Select), and wrappers.
-import React, { useState } from "@rbxts/react";
+import React, { useEffect, useState } from "@rbxts/react";
 import { createPortal } from "@rbxts/react-roblox";
 import type { Computed } from "../../css/cascade";
 import type { El } from "../../css/selector";
@@ -16,11 +16,14 @@ import {
 	selectGlyphProps,
 	selectTextProps,
 	textAlignment,
+	isHidden,
+	opacityOf,
 	textPaint,
 	textProps,
 	type ParentInfo,
 } from "../../layout/layout";
 import {
+	AnimatedPart,
 	makeEvent,
 	ModalLayer,
 	RangeParts,
@@ -31,40 +34,29 @@ import {
 	type OptionData,
 	type RangeLook,
 } from "../controls";
+import type { Transform } from "../../layout/transform";
 import type { DocumentRegistry } from "../document";
-import { readTransitions, transitionsStroke, useAnimated, type Transitions } from "../motion";
+import { iconImageProps } from "../icons";
+import { readTransitions, transitionsStroke, type Transitions } from "../motion";
 import { BgGradientLayer, type GradientSpec, type OutlineSpec } from "../visuals";
 
-/** A child instance (UIStroke, UIScale) whose properties transition like the element's own. */
-export function AnimatedPart({
-	className,
-	values,
-	transitions,
-	children,
-}: {
-	className: string;
-	values: Record<string, unknown>;
-	transitions?: Transitions;
-	children?: React.ReactNode;
-}) {
-	const [host, setHost] = useState<Instance>();
-	const own: Record<string, unknown> = { ...values };
-	useAnimated(host, own, transitions, className);
-	own.ref = setHost; // a stable ref: a new callback each render would detach and reattach every time
-	return (React.createElement as unknown as (...args: unknown[]) => React.Element)(className, own, children);
-}
-
-export function sizeConstraint(c: Computed, ctx: LenContext, extraMinW = 0) {
-	const min = new Vector2(math.max(px(c, "min-width", ctx), extraMinW), px(c, "min-height", ctx));
+/** `around` is the margin of a wrapper that takes the same limits: [width, height]. */
+export function sizeConstraint(c: Computed, ctx: LenContext, extraMinW = 0, around = [0, 0]) {
+	const least = (limit: number, margin: number) => (limit > 0 ? limit + margin : 0);
+	const min = new Vector2(least(math.max(px(c, "min-width", ctx), extraMinW), around[0]), least(px(c, "min-height", ctx), around[1]));
 	const maxW = length(c, "max-width", ctx);
 	const maxH = length(c, "max-height", ctx);
 	if (min.X === 0 && min.Y === 0 && maxW === undefined && maxH === undefined) return undefined;
 	// shortcut: only pixel limits; percentage max sizes are ignored.
-	const max = new Vector2(maxW !== undefined && maxW.pct === 0 ? maxW.px : math.huge, maxH !== undefined && maxH.pct === 0 ? maxH.px : math.huge);
-	return <uisizeconstraint MinSize={min} MaxSize={max} />;
+	const max = new Vector2(
+		maxW !== undefined && maxW.pct === 0 ? maxW.px + around[0] : math.huge,
+		maxH !== undefined && maxH.pct === 0 ? maxH.px + around[1] : math.huge,
+	);
+	return <uisizeconstraint key="limits" MinSize={min} MaxSize={max} />;
 }
 
-export function flexItem(c: Computed, parent: ParentInfo, slotIndex: number) {
+/** `shrinks` lets a text give way to the others in its row. */
+export function flexItem(c: Computed, parent: ParentInfo, slotIndex: number, shrinks = false) {
 	// CSS `margin: 0 auto` / `margin-inline: auto` centers a block or column item horizontally via UIFlexItem.ItemLineAlignment.Center.
 	const autoCenterX =
 		(parent.layout === "block" || parent.layout === "column") &&
@@ -72,17 +64,21 @@ export function flexItem(c: Computed, parent: ParentInfo, slotIndex: number) {
 		prop(c, "margin-right") === "auto";
 	if (parent.layout !== "row" && parent.layout !== "column") {
 		if (!autoCenterX) return undefined;
-		return <uiflexitem FlexMode={Enum.UIFlexMode.None} ItemLineAlignment={Enum.ItemLineAlignment.Center} />;
+		return <uiflexitem key="flex" FlexMode={Enum.UIFlexMode.None} ItemLineAlignment={Enum.ItemLineAlignment.Center} />;
 	}
 	const gridFr = parent.grid !== undefined && !parent.grid.uniform ? (parent.grid.fr[slotIndex - 1] ?? 0) : 0;
 	const autoMarginPush = parent.layout === "row" && prop(c, "margin-left") === "auto" ? 1 : 0;
 	const grow = math.max(parseNumber(prop(c, "flex-grow") ?? "0") ?? 0, gridFr, autoMarginPush);
-	const ownAlign = alignment(prop(c, "align-self")) ?? (autoCenterX ? "center" : undefined);
 	const stretchSelf = prop(c, "align-self") === "stretch";
-	if (grow <= 0 && ownAlign === undefined && !stretchSelf) return undefined;
+	// Stretching a line ignores the height a child asks for.
+	const height = length(c, "height");
+	const keepsHeight = parent.layout === "row" && parent.stretch && !stretchSelf && height !== undefined && (height.pct === 0 || !parent.autoHeight);
+	const ownAlign = alignment(prop(c, "align-self")) ?? (autoCenterX ? "center" : keepsHeight ? "start" : undefined);
+	if (grow <= 0 && ownAlign === undefined && !stretchSelf && !shrinks) return undefined;
 	return (
 		<uiflexitem
-			FlexMode={grow > 0 ? Enum.UIFlexMode.Custom : Enum.UIFlexMode.None}
+			key="flex"
+			FlexMode={grow > 0 || shrinks ? Enum.UIFlexMode.Custom : Enum.UIFlexMode.None}
 			GrowRatio={grow}
 			ShrinkRatio={parseNumber(prop(c, "flex-shrink") ?? "1") ?? 1}
 			ItemLineAlignment={stretchSelf ? Enum.ItemLineAlignment.Stretch : ownAlign !== undefined ? LINE_ALIGN[ownAlign] : Enum.ItemLineAlignment.Automatic}
@@ -90,52 +86,89 @@ export function flexItem(c: Computed, parent: ParentInfo, slotIndex: number) {
 	);
 }
 
-export function padding(top: number, right: number, bottom: number, left: number) {
-	if (top + right + bottom + left === 0) return undefined;
+export function padding(top: number, right: number | UDim, bottom: number, left: number) {
+	if (right === 0 && top + bottom + left === 0) return undefined;
 	return (
 		<uipadding
+			key="padding"
 			PaddingTop={new UDim(0, top)}
-			PaddingRight={new UDim(0, right)}
+			PaddingRight={typeIs(right, "number") ? new UDim(0, right) : right}
 			PaddingBottom={new UDim(0, bottom)}
 			PaddingLeft={new UDim(0, left)}
 		/>
 	);
 }
 
-/** Builds border or focus-ring UIStroke (animated when transitions target border/opacity). */
-export function buildStrokeDecoration(input: {
+/** The translate of an element in a row or column. Opposite sides change by the same amount, so the space it takes stays the same. */
+export function shiftPadding(
+	{ x, y }: Transform,
+	host: GuiObject | undefined,
+	docScale: number,
+	autoX: boolean,
+	autoY: boolean,
+): Record<string, UDim> {
+	// A share of the element's own size. An automatic size is only known once it has been measured.
+	const dx = new UDim(autoX ? 0 : x.pct, x.px + (autoX && host !== undefined ? (host.AbsoluteSize.X / docScale) * x.pct : 0));
+	const dy = new UDim(autoY ? 0 : y.pct, y.px + (autoY && host !== undefined ? (host.AbsoluteSize.Y / docScale) * y.pct : 0));
+	return {
+		PaddingTop: dy,
+		PaddingRight: new UDim(-dx.Scale, -dx.Offset),
+		PaddingBottom: new UDim(-dy.Scale, -dy.Offset),
+		PaddingLeft: dx,
+	};
+}
+
+/** The padding that moves an element inside a row or column. A share of an automatic size follows that size. */
+export function ShiftPart({ host, measured, motion }: { host: GuiObject | undefined; measured: boolean; motion: () => Omit<Parameters<typeof AnimatedPart>[0], "className"> }) {
+	const [, remeasure] = useState(0);
+	useEffect(() => {
+		if (!measured || host === undefined) return;
+		const connection = host.GetPropertyChangedSignal("AbsoluteSize").Connect(() => remeasure((n) => n + 1));
+		remeasure((n) => n + 1);
+		return () => connection.Disconnect();
+	}, [host, measured]);
+	return <AnimatedPart className="UIPadding" {...motion()} />;
+}
+
+/** The border and the outline, each its own UIStroke (animated when transitions target border/opacity). */
+export function buildStrokes(input: {
 	focusRing: OutlineSpec | undefined;
 	stroke: number;
 	strokeColor: Rgba | undefined;
 	transitions: Transitions | undefined;
 	opacity: number;
 	isGroup: boolean;
-}): React.Element | undefined {
+}): React.Element[] {
 	const { focusRing, stroke, strokeColor, transitions, opacity, isGroup } = input;
 	const hasBorderStroke = stroke > 0 && strokeColor !== undefined && strokeColor[1] > 0;
 	const animateStroke = transitionsStroke(transitions);
 	const effectiveOpacity = isGroup ? 1 : opacity;
-	if (focusRing !== undefined && !hasBorderStroke) {
+	const out: React.Element[] = [];
+	const add = (key: string, values: Record<string, unknown>) =>
+		out.push(animateStroke ? <AnimatedPart key={key} className="UIStroke" transitions={transitions} values={values} /> : <uistroke key={key} {...values} />);
+	if (focusRing !== undefined) {
 		const values = {
 			ApplyStrokeMode: Enum.ApplyStrokeMode.Border,
 			BorderStrokePosition: Enum.BorderStrokePosition.Outer,
+			BorderOffset: new UDim(0, focusRing.offset),
+			ZIndex: 2,
 			Thickness: focusRing.width,
 			Color: focusRing.color[0],
 			Transparency: math.clamp(1 - focusRing.color[1] * effectiveOpacity, 0, 1),
 		};
-		return animateStroke ? <AnimatedPart className="UIStroke" transitions={transitions} values={values} /> : <uistroke {...values} />;
+		add("outline", values);
 	}
 	if (hasBorderStroke) {
 		const values = {
 			ApplyStrokeMode: Enum.ApplyStrokeMode.Border,
 			BorderStrokePosition: Enum.BorderStrokePosition.Inner,
-			Thickness: focusRing !== undefined ? math.max(stroke, 1.5) : stroke,
+			Thickness: stroke,
 			Color: strokeColor![0],
 			Transparency: 1 - strokeColor![1] * effectiveOpacity,
 		};
-		return animateStroke ? <AnimatedPart className="UIStroke" transitions={transitions} values={values} /> : <uistroke {...values} />;
+		add("border", values);
 	}
-	return undefined;
+	return out;
 }
 
 /** Inner TextBox inside the padded Frame shell (eliminates TextBox+UIPadding caret offset bug). */
@@ -303,6 +336,7 @@ export function buildRangeDecoration(input: {
 			disabled={disabled}
 			look={look}
 			unit={unit}
+			hidden={isHidden(c) || opacityOf(c) === 0}
 			onValue={(upcoming) => {
 				if (upcoming === current) return;
 				if (!isControlled) setOwnValue(tostring(upcoming));
@@ -341,7 +375,7 @@ export function buildProgressDecoration(input: {
 			values={{
 				Size: new UDim2(math.clamp(fraction, 0, 1), 0, 1, 0),
 				BackgroundColor3: barColor?.[0] ?? accent,
-				BackgroundTransparency: barColor !== undefined ? 1 - barColor[1] : 0,
+				BackgroundTransparency: isHidden(c) ? 1 : barColor !== undefined ? 1 - barColor[1] : 0,
 				BorderSizePixel: 0,
 			}}
 		>
@@ -397,7 +431,7 @@ export function buildSelectContent(input: {
 					Size={UDim2.fromOffset(14, 14)}
 					BackgroundTransparency={1}
 					BorderSizePixel={0}
-					Image={chevron.value}
+					{...iconImageProps(chevron)}
 					ImageColor3={text.TextColor3}
 					ImageTransparency={text.TextTransparency}
 					ScaleType={Enum.ScaleType.Fit}
@@ -495,6 +529,8 @@ export function wrapElementOutput(input: {
 	externalGrad: boolean;
 	bgGradient: GradientSpec | undefined;
 	exiting: boolean;
+	/** True until the element has been on screen. */
+	entering: boolean;
 	host: GuiObject | undefined;
 	autoX: boolean;
 	autoY: boolean;
@@ -504,6 +540,13 @@ export function wrapElementOutput(input: {
 	effectiveCorner: UDim | undefined;
 	cornerRadii: CornerRadii;
 	layerNode: React.Element | undefined;
+	/** The background and what sits between it and the content, when both are next to the element. */
+	underNode: React.Element | undefined;
+	/** Moves an element inside a row or column without moving its neighbours. */
+	shift: React.Element | undefined;
+	zIndex: number;
+	/** The element's own size limits, with room for its margins. */
+	limits: React.Element | undefined;
 }): React.Element {
 	const {
 		element,
@@ -524,6 +567,7 @@ export function wrapElementOutput(input: {
 		externalGrad,
 		bgGradient,
 		exiting,
+		entering,
 		host,
 		autoX,
 		autoY,
@@ -533,36 +577,35 @@ export function wrapElementOutput(input: {
 		effectiveCorner,
 		cornerRadii,
 		layerNode,
+		underNode,
+		shift,
+		zIndex,
+		limits,
 	} = input;
 
 	if (modal) {
 		const backdrop = doc.engine.compute({ ...el, pseudo: "backdrop" }, c);
 		const [shade, alpha] = colorOf(backdrop, "background-color") ?? [new Color3(), 0.1];
+		const startAlpha = entering && doc.engine.hasStartingStyles
+			? colorOf(doc.engine.compute({ ...el, pseudo: "backdrop" }, c, undefined, true), "background-color")?.[1]
+			: undefined;
 		// shadcn-html's dialog.js and sheet.js close on a backdrop click; natively, closedby="any" does.
 		const alertDialog = el.classes.has("alert-dialog");
 		const backdropCloses = closedby === "any" || (!alertDialog && (el.classes.has("dialog") || el.classes.has("sheet")));
 		return (
-			<ModalLayer overlay={overlay!} shade={shade} transparency={1 - alpha} onBackdrop={backdropCloses ? onCloseModal : undefined}>
+			<ModalLayer overlay={overlay!} shade={shade} transparency={1 - alpha} from={startAlpha !== undefined ? 1 - startAlpha : undefined}
+				transitions={readTransitions(backdrop)} exiting={exiting} onBackdrop={backdropCloses ? onCloseModal : undefined}>
 				{element}
 			</ModalLayer>
 		);
 	}
 	if (absolute) return createPortal(element, target!);
-	if (!hasMargin && !externalLayer && !externalGrad) return element;
+	if (!hasMargin && !externalLayer && !externalGrad && shift === undefined) return element;
 
 	// Wrapper for CSS margins, auto-sized AbsoluteLayer, and/or text-box BgGradientLayer (mounted as sibling so AutomaticSize never feeds back & UIGradient never tints TextColor3).
 	// shortcut: vertical margins do not collapse as they do in browsers.
-	const wrapW = autoX ? new UDim(0, 0) : width.Scale === 0 && width.Offset > 0 ? new UDim(0, width.Offset + margins[1] + margins[3]) : width;
-	const wrapH = autoY ? new UDim(0, 0) : height.Scale === 0 && height.Offset > 0 ? new UDim(0, height.Offset + margins[0] + margins[2]) : height;
-	return (
-		<frame
-			BackgroundTransparency={1}
-			Size={new UDim2(wrapW, wrapH)}
-			AutomaticSize={automatic(autoX, autoY)}
-			LayoutOrder={effectiveOrder}
-		>
-			{hasMargin ? padding(margins[0], margins[1], margins[2], margins[3]) : undefined}
-			{flexItem(c, parent, slotIndex)}
+	const boxed = (
+		<>
 			{externalGrad && bgGradient !== undefined && !exiting ? (
 				<BgGradientLayer
 					host={host}
@@ -573,8 +616,44 @@ export function wrapElementOutput(input: {
 					cornerRadii={cornerRadii}
 				/>
 			) : undefined}
+			{underNode}
 			{element}
 			{externalLayer ? layerNode : undefined}
+		</>
+	);
+	// A menu stretches its items through the list, which reaches the wrapper only. A list in there passes it on.
+	const stretched = parent.layout === "block" || (parent.layout === "column" && parent.stretch && prop(c, "align-self") === undefined);
+	const inMenu = parent.autoWidth && (parent.minInnerWidth ?? 0) > 0 && stretched;
+	const fill =
+		inMenu && autoX && !externalLayer && !externalGrad && underNode === undefined ? (
+			<uilistlayout HorizontalFlex={Enum.UIFlexAlignment.Fill} />
+		) : undefined;
+	// Margins get a frame of their own. Rounding a margin and a moving shift together would change the size by a pixel.
+	const inner =
+		shift !== undefined && hasMargin ? (
+			<frame BackgroundTransparency={1} Size={new UDim2(autoX ? 0 : 1, 0, autoY ? 0 : 1, 0)} AutomaticSize={automatic(autoX, autoY)}>
+				{shift}
+				{fill}
+				{boxed}
+			</frame>
+		) : (
+			boxed
+		);
+	const wrapW = autoX ? new UDim(0, 0) : width.Scale === 0 && width.Offset > 0 ? new UDim(0, width.Offset + margins[1] + margins[3]) : width;
+	const wrapH = autoY ? new UDim(0, 0) : height.Scale === 0 && height.Offset > 0 ? new UDim(0, height.Offset + margins[0] + margins[2]) : height;
+	return (
+		<frame
+			BackgroundTransparency={1}
+			Size={new UDim2(wrapW, wrapH)}
+			AutomaticSize={automatic(autoX, autoY)}
+			LayoutOrder={effectiveOrder}
+			ZIndex={zIndex}
+		>
+			{limits}
+			{hasMargin ? padding(margins[0], margins[1], margins[2], margins[3]) : shift}
+			{flexItem(c, parent, slotIndex)}
+			{fill}
+			{inner}
 		</frame>
 	);
 }

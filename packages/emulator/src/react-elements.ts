@@ -166,9 +166,15 @@ function flattenChildrenInto(input: any, out: any[]): void {
 }
 
 export const Children = {
+	/** Gives each element a key from its place, as React does, so a child that comes and goes leaves the others alone. */
 	toArray(children: any): any[] {
 		const out: any[] = [];
-		flattenChildrenInto(children, out);
+		const add = (item: any, path: string) => {
+			if (Array.isArray(item)) item.forEach((child, i) => add(child, `${path}:${child?.key !== undefined ? "$" + child.key : i}`));
+			else if (item?.$$typeof) out.push({ ...item, key: path });
+			else if (item !== null && item !== undefined && typeof item !== "boolean") out.push(item);
+		};
+		(Array.isArray(children) ? children : [children]).forEach((child, i) => add(child, "." + (child?.key !== undefined && !Array.isArray(child) ? "$" + child.key : i)));
 		return out;
 	},
 	count(children: any): number {

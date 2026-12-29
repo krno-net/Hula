@@ -163,7 +163,8 @@ function violation(file, target) {
 	if (file.startsWith("cli/studio/") && target.startsWith("cli/commands/")) return "Studio cannot depend on command dispatch";
 	if (owner === other || !["core", "cli", "emulator", "cloud"].includes(other)) return;
 	if (owner === "cloud" && ["core/src/index.ts", "cli/api.mjs", "emulator/index.ts"].includes(target)) return;
-	if (file === "emulator/dev-server.ts" && target === "core/src/index.ts") return;
+	// The two hosts that run Hula in the emulator.
+	if (["emulator/dev-server.ts", "emulator/lab/runtime.ts"].includes(file) && target === "core/src/index.ts") return;
 	if (file.startsWith("cli/registry/") && target === "core/src/index.ts") return;
 	return "undeclared package boundary";
 }

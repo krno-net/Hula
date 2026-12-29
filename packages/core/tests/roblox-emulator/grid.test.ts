@@ -51,3 +51,17 @@ test("grid children receive the corresponding 2:1 native grow ratios", () => {
 	}
 	expect(parent.Children).toHaveLength(0);
 });
+
+test("nth-child selects by position, step and distance from the end", async () => {
+	const { matches, parseSelectorList } = await import("../../src/css/selector");
+	const places = (selector: string) => [1, 2, 3, 4, 5, 6].filter((index) => parseSelectorList(selector)!.some((parsed) => matches(parsed, {
+		tag: "li", classes: new Set(), attrs: new Map(), index, count: 6, root: false, hover: false, focus: false, focusVisible: false, active: false,
+	} as never)));
+	expect(places("li:nth-child(3)")).toEqual([3]);
+	expect(places("li:nth-child(odd)")).toEqual([1, 3, 5]);
+	expect(places("li:nth-child(3n + 2)")).toEqual([2, 5]);
+	expect(places("li:nth-child(-n+2)")).toEqual([1, 2]);
+	expect(places("li:nth-child(n+5)")).toEqual([5, 6]);
+	expect(places("li:nth-last-child(2)")).toEqual([5]);
+	expect(parseSelectorList("li:nth-child(what)")).toBeUndefined();
+});

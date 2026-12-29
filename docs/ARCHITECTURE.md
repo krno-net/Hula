@@ -20,6 +20,10 @@ For example, to change how rounded corners scale, edit [corners.ts](../packages/
 
 The [session file module](../packages/cli/dev/session-files.mjs) owns project cache paths, writer locks and publication. Only registered preview signals participate in stale cleanup. The [evidence store](../packages/cli/studio/agent/evidence.mjs) uses the same file operations and owns its own history.
 
+## Agent lab
+
+The [lab](../packages/cli/lab/README.md) has two halves. The CLI half finds and compiles the project, measures films and draws pictures. The [emulator half](../packages/emulator/lab/README.md) runs the client in a worker. They exchange plain data only. `pnpm build:lab` bundles the emulator half and the core engine into one file that ships with the CLI. Run it after changing either package.
+
 ## Studio commands
 
 Start with [protocol.json](../packages/cli/studio/protocol.json). List each command’s arguments in CLI order. Commands that stay on the development machine belong in `localActions`. Only actions that cross the bridge belong in `actions`.
@@ -52,6 +56,6 @@ It compiles every plugin source, including the Play harness, runs the headless L
 
 ### Runtime checks
 
-The build compiles core and the starter. The tests exercise the CLI, packaged initializer, shared protocol and emulator. Cloud has a separate suite.
+The build compiles core, the starter and the lab runtime. The tests exercise the CLI, the lab, packaged initializer, shared protocol and emulator. Cloud has a separate suite.
 
 For input, drawing or dock lifecycle changes, [test in Studio](STUDIO_PREVIEW.md). A successful plugin build only verifies that it can be packaged.

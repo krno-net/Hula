@@ -6,6 +6,8 @@ import React, { useEffect, useRef, useState } from "@rbxts/react";
 import type { Computed } from "../css/cascade";
 import { parseColor, parseLength, splitTop, trim, type LenContext, type Rgba } from "../css/values";
 import type { CornerRadii } from "../layout/corners";
+import { AnimatedPart } from "./controls";
+import type { Transitions } from "./motion";
 
 // ---------------------------------------------------------------- box-shadow & focus rings
 
@@ -259,6 +261,17 @@ export function NativeCorner({ effectiveCorner, cornerRadii }: { effectiveCorner
 	return <uicorner key="corner" CornerRadius={effectiveCorner} />;
 }
 
+/** A size in CSS pixels, before every UIScale that applies at `within`. A layer there is scaled again with its parent. */
+function unscaledSize(host: GuiObject, within: Instance | undefined, fallback: number): Vector2 {
+	let scale = 1;
+	let at = within;
+	while (at !== undefined) {
+		scale *= at.FindFirstChildOfClass("UIScale")?.Scale ?? 1;
+		at = at.Parent;
+	}
+	return host.AbsoluteSize.div(scale > 0 ? scale : fallback);
+}
+
 /**
  * Renders a CSS `linear-gradient(...)` background behind a TextButton or TextLabel as a sibling frame (`ZIndex = 0`).
  * In Roblox, parenting a UIGradient directly to a TextButton/TextLabel multiplies BOTH BackgroundColor3 AND TextColor3,
@@ -284,7 +297,7 @@ export function BgGradientLayer({
 	useEffect(() => {
 		if (!autoAny || host === undefined) return;
 		const read = () => {
-			const s = host.AbsoluteSize.div(scale);
+			const s = unscaledSize(host, host.Parent, scale);
 			setMeasured((prev) => (math.abs(prev.X - s.X) < 0.5 && math.abs(prev.Y - s.Y) < 0.5 ? prev : s));
 		};
 		read();
@@ -307,9 +320,16 @@ export function BgGradientLayer({
 			ZIndex={0}
 		>
 			{cornerRadius !== undefined ? <NativeCorner effectiveCorner={cornerRadius} cornerRadii={cornerRadii} /> : undefined}
-			<uigradient Color={gradient.color} Transparency={gradient.transparency} Rotation={gradient.rotation} />
+			<GradientFill host={host} scale={scale} gradient={gradient} />
 		</frame>
 	);
+}
+
+/** The UIGradient of a CSS gradient. One that depends on the size of its box follows that size. */
+export function GradientFill({ host, scale, gradient }: { host: GuiObject | undefined; scale: number; gradient: GradientSpec }) {
+	const size = useMeasured(host, gradient.fit !== undefined, true, scale);
+	const { color, transparency, rotation, extent } = gradient.fit !== undefined && size.X > 0 && size.Y > 0 ? gradient.fit(size) : gradient;
+	return <uigradient Color={color} Transparency={transparency} Rotation={rotation} Scale={extent} />;
 }
 
 // ---------------------------------------------------------------- linear-gradient -> UIGradient
@@ -318,6 +338,10 @@ export interface GradientSpec {
 	color: ColorSequence;
 	transparency: NumberSequence;
 	rotation: number;
+	/** How far the colors stretch. Roblox ends a slanted gradient at the edges of the box, and CSS in its corners. */
+	extent: number;
+	/** The gradient for a known size, when that matters: a slant, a corner or a stop in pixels. */
+	fit?: (size: Vector2) => GradientSpec;
 }
 
 const DIRECTION_ANGLES: Record<string, number> = {
@@ -353,6 +377,8 @@ export function parseLinearGradient(
 	value: string | undefined,
 	currentColor?: Rgba,
 	opacity = 1,
+	ctx: LenContext = { em: 16, rem: 16 },
+	size?: Vector2,
 ): GradientSpec | undefined {
 	if (value === undefined) return undefined;
 	const raw = trim(value);
@@ -385,6 +411,15 @@ export function parseLinearGradient(
 		cssDeg = firstAngle;
 		stopStart = 1;
 	}
+	const slanted = cssDeg % 90 !== 0;
+	// "to top right" on a wide box turns until the middle color runs through the other two corners.
+	if (size !== undefined && slanted && trim(parts[0]).lower().sub(1, 3) === "to ") {
+		const lean = math.deg(math.atan2(size.Y, size.X));
+		cssDeg = cssDeg === 45 ? lean : cssDeg === 135 ? 180 - lean : cssDeg === 225 ? 180 + lean : 360 - lean;
+	}
+	const [across, down] = [math.abs(math.sin(math.rad(cssDeg))), math.abs(math.cos(math.rad(cssDeg)))];
+	const line = size !== undefined ? size.X * across + size.Y * down : undefined;
+	let inPixels = false;
 
 	const rawStops: Array<{ color: Color3; alpha: number; pos?: number }> = [];
 	for (let i = stopStart; i < parts.size(); i++) {
@@ -392,12 +427,15 @@ export function parseLinearGradient(
 		if (tokens.size() === 0) continue;
 		const parsedColor = parseColor(tokens[0], currentColor);
 		if (parsedColor === undefined) continue;
-		let pos: number | undefined;
-		if (tokens[1] !== undefined) {
-			const [pct] = tokens[1].match("^(%-?%d*%.?%d+)%%$");
-			if (pct !== undefined) pos = math.clamp((tonumber(pct) ?? 0) / 100, 0, 1);
-		}
-		rawStops.push({ color: parsedColor[0], alpha: parsedColor[1], pos });
+		const place = (token: string | undefined) => {
+			const at = token !== undefined ? parseLength(token, ctx) : undefined;
+			if (at === undefined) return undefined;
+			if (at.px !== 0) inPixels = true;
+			return math.clamp(at.pct + (line !== undefined ? at.px / line : 0), 0, 1);
+		};
+		rawStops.push({ color: parsedColor[0], alpha: parsedColor[1], pos: place(tokens[1]) });
+		// "red 0 50%" holds the color from the first place to the second.
+		if (tokens[2] !== undefined) rawStops.push({ color: parsedColor[0], alpha: parsedColor[1], pos: place(tokens[2]) });
 	}
 	if (rawStops.size() < 2) return undefined;
 
@@ -433,6 +471,8 @@ export function parseLinearGradient(
 		color: new ColorSequence(colorPoints),
 		transparency: new NumberSequence(alphaPoints),
 		rotation,
+		extent: size !== undefined && line !== undefined && slanted ? line / math.min(size.X / across, size.Y / down) : 1,
+		fit: size === undefined && (slanted || inPixels) ? (known) => parseLinearGradient(value, currentColor, opacity, ctx, known)! : undefined,
 	};
 }
 
@@ -488,6 +528,8 @@ const SIDES = ["top", "right", "bottom", "left"] as const;
 
 export interface AbsoluteLayerProps {
 	host: GuiObject | undefined;
+	/** The layer is a child of the host. Otherwise it sits next to it. */
+	inside: boolean;
 	autoX: boolean;
 	autoY: boolean;
 	scale: number;
@@ -510,6 +552,71 @@ export interface AbsoluteLayerProps {
 	fillColor?: Rgba;
 	/** ZIndex for the absolute layer (defaults to 2; 0 puts connector pseudos behind sibling content). */
 	zIndex?: number;
+	/** Set when the layer sits beside a group and has to fade with it. */
+	fade?: PartMotion;
+}
+
+/** The size of an automatic host in CSS pixels. */
+function useMeasured(host: GuiObject | undefined, active: boolean, inside: boolean, scale: number): Vector2 {
+	const [measured, setMeasured] = useState<Vector2>(new Vector2(0, 0));
+	useEffect(() => {
+		if (!active || host === undefined) return;
+		const read = () => {
+			const s = unscaledSize(host, inside ? host : host.Parent, scale);
+			setMeasured((prev) => (math.abs(prev.X - s.X) < 0.5 && math.abs(prev.Y - s.Y) < 0.5 ? prev : s));
+		};
+		read();
+		const conn = host.GetPropertyChangedSignal("AbsoluteSize").Connect(read);
+		return () => conn.Disconnect();
+	}, [active, host, inside, scale]);
+	return measured;
+}
+
+/** How a part beside or inside an element plays the element's transitions and keyframes. */
+export type PartMotion = Pick<Parameters<typeof AnimatedPart>[0], "values" | "transitions" | "initial" | "run">;
+
+/** Room around a fading layer for children that stick out, because a group clips at its edge. */
+const BLEED = 24;
+
+/** Holds absolute boxes that belong behind the content, on top of the background when that is drawn here. */
+export function UnderLayer({
+	host,
+	auto,
+	inside,
+	scale,
+	setLayer,
+	clips,
+	motion,
+	radius,
+}: {
+	host: GuiObject | undefined;
+	/** The host sizes itself to its content. */
+	auto: boolean;
+	inside: boolean;
+	scale: number;
+	setLayer: (frame: Frame | undefined) => void;
+	clips: boolean;
+	/** The element's background and how it moves, when the layer sits next to the element instead of in it. */
+	motion?: PartMotion;
+	radius?: UDim;
+}) {
+	const measured = useMeasured(host, auto, inside, scale);
+	const paint = motion?.values;
+	const values = {
+		Size: auto ? UDim2.fromOffset(math.round(measured.X), math.round(measured.Y)) : UDim2.fromScale(1, 1),
+		BackgroundColor3: paint?.BackgroundColor3 ?? new Color3(),
+		BackgroundTransparency: paint?.BackgroundTransparency ?? 1,
+		GroupTransparency: paint?.GroupTransparency,
+		BorderSizePixel: 0,
+		ClipsDescendants: clips,
+		ZIndex: 0,
+	};
+	return (
+		<AnimatedPart className={paint?.GroupTransparency !== undefined ? "CanvasGroup" : "Frame"} {...motion} values={values}>
+			{radius !== undefined ? <uicorner CornerRadius={radius} /> : undefined}
+			<frame key="under-layer" BackgroundTransparency={1} Size={UDim2.fromScale(1, 1)} ref={setLayer} />
+		</AnimatedPart>
+	);
 }
 
 /**
@@ -520,6 +627,7 @@ export interface AbsoluteLayerProps {
  */
 export function AbsoluteLayer({
 	host,
+	inside,
 	autoX,
 	autoY,
 	scale,
@@ -536,20 +644,10 @@ export function AbsoluteLayer({
 	cornerRadii,
 	fillColor,
 	zIndex = 2,
+	fade,
 }: AbsoluteLayerProps) {
 	const autoAny = autoX || autoY;
-	const [measured, setMeasured] = useState<Vector2>(new Vector2(0, 0));
-
-	useEffect(() => {
-		if (!autoAny || host === undefined) return;
-		const read = () => {
-			const s = host.AbsoluteSize.div(scale);
-			setMeasured((prev) => (math.abs(prev.X - s.X) < 0.5 && math.abs(prev.Y - s.Y) < 0.5 ? prev : s));
-		};
-		read();
-		const conn = host.GetPropertyChangedSignal("AbsoluteSize").Connect(read);
-		return () => conn.Disconnect();
-	}, [autoAny, host, scale]);
+	const measured = useMeasured(host, autoAny, inside, scale);
 
 	const wPx = math.round(measured.X);
 	const hPx = math.round(measured.Y);
@@ -568,42 +666,31 @@ export function AbsoluteLayer({
 		: UDim2.fromOffset(-inset[3], -inset[0]);
 
 	const lines: React.Element[] = [];
-	if (!uniform && (!autoAny || (wPx > 0 && hPx > 0))) {
+	if (!uniform && (!autoAny || (layerSize.X.Offset > 0 && layerSize.Y.Offset > 0))) {
 		SIDES.forEach((side, i) => {
 			const bw = sideWidths[i];
 			const color = sideColors[i];
 			if (bw <= 0 || color === undefined || color[1] <= 0) return;
 			const horizontal = side === "top" || side === "bottom";
-			if (autoAny) {
-				const pos =
-					side === "right"
-						? UDim2.fromOffset(math.max(wPx - bw, 0), 0)
-						: side === "bottom"
-							? UDim2.fromOffset(0, math.max(hPx - bw, 0))
-							: UDim2.fromOffset(0, 0);
-				const size = horizontal ? UDim2.fromOffset(wPx, bw) : UDim2.fromOffset(bw, hPx);
-				lines.push(
-					<frame
-						key={`border-${side}`}
-						BackgroundColor3={color[0]}
-						BackgroundTransparency={1 - color[1] * opacity}
-						BorderSizePixel={0}
-						Position={pos}
-						Size={size}
-					/>,
-				);
-			} else {
-				lines.push(
-					<frame
-						key={`border-${side}`}
-						BackgroundColor3={color[0]}
-						BackgroundTransparency={1 - color[1] * opacity}
-						BorderSizePixel={0}
-						Position={new UDim2(side === "right" ? 1 : 0, side === "right" ? -bw : 0, side === "bottom" ? 1 : 0, side === "bottom" ? -bw : 0)}
-						Size={horizontal ? new UDim2(1, 0, 0, bw) : new UDim2(0, bw, 1, 0)}
-					/>,
-				);
-			}
+			const right = side === "right" ? 1 : 0;
+			const bottom = side === "bottom" ? 1 : 0;
+			// A line thinner than one screen pixel can round away. An offset cannot hold the fraction it needs, but a scale can.
+			const thickness = math.max(math.round(bw), 1);
+			const grow = math.max(1 / (scale * thickness), 1);
+			const long = (autoAny ? (horizontal ? wPx / layerSize.X.Offset : hPx / layerSize.Y.Offset) : 1) / grow;
+			lines.push(
+				<frame
+					key={`border-${side}`}
+					BackgroundColor3={color[0]}
+					BackgroundTransparency={1 - color[1] * opacity}
+					BorderSizePixel={0}
+					AnchorPoint={new Vector2(right, bottom)}
+					Position={autoAny ? UDim2.fromOffset(right * wPx, bottom * hPx) : UDim2.fromScale(right, bottom)}
+					Size={horizontal ? new UDim2(long, 0, 0, thickness) : new UDim2(0, thickness, long, 0)}
+				>
+					{grow > 1 ? <uiscale Scale={grow} /> : undefined}
+				</frame>,
+			);
 		});
 	}
 
@@ -761,9 +848,29 @@ export function AbsoluteLayer({
 					{cornerPatches}
 				</frame>
 			) : undefined}
-			<frame key="absolute-layer" BackgroundTransparency={1} Position={layerPos} Size={layerSize} ZIndex={zIndex} ref={setLayer}>
-				{lines}
-			</frame>
+			{fade !== undefined ? (
+				// The outer frame keeps the room for overhang out of an automatic size.
+				<frame key="fading-layer" BackgroundTransparency={1} Position={layerPos} Size={layerSize} ZIndex={zIndex}>
+					<AnimatedPart
+						className="CanvasGroup"
+						{...fade}
+						values={{
+							...fade.values,
+							BackgroundTransparency: 1,
+							Position: UDim2.fromOffset(-BLEED, -BLEED),
+							Size: new UDim2(1, BLEED * 2, 1, BLEED * 2),
+						}}
+					>
+						<frame key="absolute-layer" BackgroundTransparency={1} Position={UDim2.fromOffset(BLEED, BLEED)} Size={new UDim2(1, -BLEED * 2, 1, -BLEED * 2)} ref={setLayer}>
+							{lines}
+						</frame>
+					</AnimatedPart>
+				</frame>
+			) : (
+				<frame key="absolute-layer" BackgroundTransparency={1} Position={layerPos} Size={layerSize} ZIndex={zIndex} ref={setLayer}>
+					{lines}
+				</frame>
+			)}
 		</>
 	);
 }

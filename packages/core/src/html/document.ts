@@ -23,6 +23,8 @@ interface PreviewElement {
 	classes: string;
 	computed: Computed;
 	renders: { current: number };
+	/** Marked aria-hidden, so checks skip it as decoration. */
+	hidden: boolean;
 }
 
 export class DocumentRegistry {
@@ -94,10 +96,11 @@ export class DocumentRegistry {
 		icons?: IconRegistry,
 		experimentalBackdropBlur = false,
 		randomizeNames = false,
+		reducedMotion = false,
 	) {
 		this.viewport = viewport;
 		this.scale = scale;
-		this.engine = new StyleEngine(userAgent, sheets, viewport);
+		this.engine = new StyleEngine(userAgent, sheets, viewport, reducedMotion);
 		this.font = font ?? Font.fromEnum(Enum.Font.BuilderSans);
 		this.mono = Font.fromEnum(Enum.Font.RobotoMono);
 		this.cursor = new CursorManager();
@@ -115,10 +118,10 @@ export class DocumentRegistry {
 	}
 
 	/** Rebuilds the style engine in-place on viewport resize or stylesheet edit without wiping live DOM registries (invokers, openers, points). */
-	rebuild(userAgent: string, sheets: string[], viewport: Vector2, scale: number, font?: Font, icons?: IconRegistry) {
+	rebuild(userAgent: string, sheets: string[], viewport: Vector2, scale: number, font?: Font, icons?: IconRegistry, reducedMotion = false) {
 		this.viewport = viewport;
 		this.scale = scale;
-		this.engine = new StyleEngine(userAgent, sheets, viewport);
+		this.engine = new StyleEngine(userAgent, sheets, viewport, reducedMotion);
 		this.font = font ?? Font.fromEnum(Enum.Font.BuilderSans);
 		if (icons !== undefined) this.icons = icons;
 	}

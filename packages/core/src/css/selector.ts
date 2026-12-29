@@ -37,6 +37,8 @@ interface AttrTest {
 interface Pseudo {
 	name: string;
 	args?: Complex[];
+	/** :nth-child(an+b) as [a, b]. */
+	nth?: [number, number];
 }
 
 interface Compound {
@@ -100,6 +102,25 @@ function parseAttr(inner: string): AttrTest | undefined {
 	return { name: name.lower(), op, value, insensitive };
 }
 
+/** Reads 3, odd, even, n+2, -n+3 or 2n+1. */
+function parseNth(text: string): [number, number] | undefined {
+	const [s] = text.lower().gsub("%s+", "");
+	if (s === "odd") return [2, 1];
+	if (s === "even") return [2, 0];
+	const exact = tonumber(s);
+	if (exact !== undefined) return [0, exact];
+	const [step, offset] = s.match("^([%+%-]?%d*)n([%+%-]?%d*)$");
+	if (step === undefined) return undefined;
+	const a = step === "" || step === "+" ? 1 : step === "-" ? -1 : tonumber(step);
+	const b = offset === "" ? 0 : tonumber(offset);
+	return a !== undefined && b !== undefined ? [a, b] : undefined;
+}
+
+function matchesNth([a, b]: [number, number], place: number): boolean {
+	const steps = place - b;
+	return a === 0 ? steps === 0 : steps % a === 0 && steps / a >= 0;
+}
+
 function parseCompound(s: string, start: number): LuaTuple<[Compound | undefined, number]> {
 	const c: Compound = { classes: [], attrs: [], pseudos: [] };
 	let pos = start;
@@ -142,6 +163,9 @@ function parseCompound(s: string, start: number): LuaTuple<[Compound | undefined
 					const args = name === "has" ? parseRelativeList(argText) : parseSelectorList(argText);
 					if (args === undefined) return $tuple(undefined, pos);
 					pseudo.args = args;
+				} else if (argText !== undefined && (name === "nth-child" || name === "nth-last-child")) {
+					pseudo.nth = parseNth(argText);
+					if (pseudo.nth === undefined) return $tuple(undefined, pos);
 				}
 				c.pseudos.push(pseudo);
 			}
@@ -338,6 +362,10 @@ function matchPseudo(p: Pseudo, el: El): boolean {
 			return el.index === el.count;
 		case "only-child":
 			return el.count === 1;
+		case "nth-child":
+			return p.nth !== undefined && matchesNth(p.nth, el.index);
+		case "nth-last-child":
+			return p.nth !== undefined && matchesNth(p.nth, el.count - el.index + 1);
 		case "root":
 			return el.root;
 		case "not": {
@@ -361,7 +389,7 @@ function matchPseudo(p: Pseudo, el: El): boolean {
 		case "empty":
 			return (el.kids?.().size() ?? 0) === 0;
 	}
-	// :user-invalid, :nth-child and the rest are not supported yet: never match.
+	// :nth-of-type and the rest are not supported yet: never match.
 	return false;
 }
 

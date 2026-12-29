@@ -1,6 +1,6 @@
 # Agent Update
 
-Use the CLI or MCP to review the UI running in Hula Preview. You can measure a button, click it and see whether the next screen fits. The original Agent tools require v0.3.0. For drag, key, text and UI reloads, [upgrade the CLI, core and Studio plugin](STUDIO_PREVIEW.md#upgrade-an-existing-app) to v0.4.0 or newer.
+Agents can check their work in two places. The [agent lab](#see-your-work-in-the-agent-lab) runs your project without Studio and shows screens and motion while you build. The Studio tools review the UI running in Hula Preview. You can measure a button, click it and see whether the next screen fits. The original Agent tools require v0.3.0. For drag, key, text and UI reloads, [upgrade the CLI, core and Studio plugin](STUDIO_PREVIEW.md#upgrade-an-existing-app) to v0.4.0 or newer.
 
 > [!WARNING]
 > Only enable Agent for trusted projects and tools. Local clients can see visible labels, inspect the preview and trigger real app callbacks. Anyone sharing the Rojo session may see the request signal. Keep private data out of the preview and use test data for actions that change game state.
@@ -12,12 +12,45 @@ The Bun initializer and `hula init` add `AGENTS.md` to new projects. Agents that
 - The [app guide](../packages/cli/scaffold/guide-app.md) covers Rojo, hot reload and visual checks.
 - The [module guide](../packages/cli/scaffold/guide-module.md) covers exports and testing in a host app.
 
-For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.5.2` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
+For an existing Bun project pinned to an earlier release, run `bun run update:hula --to v0.6.0` from the folder containing `hula.json` and `package.json`. This updates the CLI and core together and installs the new packages. Then choose the setup command for your project.
 
 - **Project CLI v0.3.0 or newer, or a linked CLI** · Run `bun run hula agent setup`.
 - **Older project beside the Hula checkout** · Run `bun run ../Hula/packages/cli/hula.mjs agent setup`.
 
 Setup works offline and leaves source, dependencies, preview settings and existing instructions untouched. Add `--print` to review the full text or merge relevant steps into your own instructions. Open a new agent session or ask the current agent to read the file. Installing the guide grants no access to Studio.
+
+## See your work in the agent lab
+
+The lab requires v0.6.0 or newer. It opens your project in an emulator, uses it like a player and returns a picture with measurements. It needs no Studio, plugin, Rojo session or permission dialog. Run it from the folder containing `hula.json`.
+
+```sh
+bun run hula lab open                                  # First screen, findings and ignored CSS
+bun run hula lab act --do "click #open; type Fern"     # Use the UI and see the result
+bun run hula lab film --do "click #open" --ms 600      # Watch the motion
+bun run hula lab check                                 # Check phone, tablet and desktop sizes
+bun run hula lab guide motion                          # Read design, pixels, motion or css
+```
+
+### Test an animation
+
+`film` advances the clock by exact steps, so the same edit always gives the same film. It returns labelled frames and the measured path of everything that moved. For each value you see the start, end, duration and curve.
+
+It also reports faults that are hard to see in a still image.
+
+- Something appears or leaves without a transition, or jumps in the middle of one.
+- An exit takes longer than the entrance, or an interface move feels slow.
+- An element ends between two pixels, where text turns soft.
+- A loop never stops.
+- An element fades and returns because it was rebuilt.
+
+Use `--before "click #open"` to reach a state without filming it. Use `--reduced-motion` to check the version for players who turn motion off.
+
+### Know what the lab proves
+
+The lab runs your TSX and CSS through Hula’s own engine. Only Studio shows Roblox’s frame rate, final letter shapes, 3D content and server code. Finish in Studio with the steps below. See the [lab reference](../packages/cli/lab/README.md) for browser, font and image settings.
+
+> [!WARNING]
+> The lab runs the project’s client code on your computer. Open only projects you trust.
 
 ## Connect the preview
 
@@ -105,7 +138,21 @@ Use coordinates from the inspected layout. When a preset is larger than the dock
 
 Start a stdio server with the app directory as its working directory. Set the executable to `bun` and the arguments to `["run", "hula", "agent", "mcp"]` for a linked app. An agent with shell access can also use the commands directly. No Hula Cloud server is needed.
 
-| Tool | Result |
+The lab tools work as soon as the server starts. They share one open preview, so a click stays in effect for the next call.
+
+| Lab tool | Result |
+|---|---|
+| `lab_open` | Compile and open the project, then show the first screen |
+| `lab_look` | A picture of the current screen, one element or a zoomed detail |
+| `lab_act` | Send pointer and keyboard steps and list what appeared or left |
+| `lab_film` | Frames, measured curves and motion faults for an interaction |
+| `lab_inspect` | The layout as a tree with fractional positions, colors and type |
+| `lab_check` | One picture with every size, findings for each and the values in use |
+| `lab_guide` | Advice on design, pixels, motion or CSS |
+
+The Studio tools need a [connected preview](#connect-the-preview).
+
+| Studio tool | Result |
 |---|---|
 | `studio_inspect` | Dock dimensions, visible nodes, target keys when available, bounds, fonts, colors and text fit |
 | `studio_audit` | Text fit failures and potential clipping, overlap, small type or low contrast |

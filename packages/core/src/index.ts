@@ -5,7 +5,7 @@ export { mount, HulaErrorBoundary, type MountHandle, type MountOptions } from ".
 export { DocumentRegistry } from "./html/document";
 export { BackdropBlurManager, parseBackdropBlur } from "./html/blur";
 export { CursorManager } from "./html/cursor";
-export { DEFAULT_ICON_NAMES, IconRegistry, type RemoteIconOptions, type ResolvedIcon } from "./html/icons";
+export { DEFAULT_ICON_NAMES, IconRegistry, type IconSet, type RemoteIconOptions, type ResolvedIcon } from "./html/icons";
 export { PresenceManager, type AgentPresence, type PresenceState } from "./html/presence";
 export { ScrollManager } from "./html/scroll";
 export { HULA_WEB_PARITY_SPEC } from "./spec";

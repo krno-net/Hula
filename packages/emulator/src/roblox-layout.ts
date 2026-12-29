@@ -9,6 +9,9 @@ import {
 } from "./instances";
 import { Workspace } from "./services";
 
+// Geometry keeps its fractions, because they decide how sharp an edge looks.
+const EPSILON = 0.001;
+
 // Stores per-frame [w, h] history for each GuiObject from the most recent solveRobloxTree run.
 const layoutHistory = new WeakMap<GuiObject, Array<[number, number]>>();
 
@@ -49,39 +52,30 @@ function stripRichText(text: string): string {
 	return text.replace(/<[^>]+>/g, "");
 }
 
-interface TextMeasureCtx {
-	font: string;
-	measureText(text: string): { readonly width: number };
+export interface TextStyle {
+	family: string;
+	weight: number;
+	italic: boolean;
+	/** Roblox TextSize. */
+	size: number;
 }
 
-let browserMeasureCtx: TextMeasureCtx | null | undefined;
-
-function getBrowserMeasureCtx(): TextMeasureCtx | null {
-	if (browserMeasureCtx !== undefined) return browserMeasureCtx;
-	const doc = (globalThis as { document?: { createElement?: (tag: string) => { getContext?: (kind: string) => TextMeasureCtx | null } } })
-		.document;
-	if (!doc || typeof doc.createElement !== "function") {
-		browserMeasureCtx = null;
-		return null;
-	}
-	try {
-		browserMeasureCtx = doc.createElement("canvas").getContext?.("2d") ?? null;
-	} catch {
-		browserMeasureCtx = null;
-	}
-	return browserMeasureCtx;
+/** Width of one line, plus the line height at LineHeight 1. */
+export interface TextMetrics {
+	width(text: string, style: TextStyle): number;
+	lineHeight(style: TextStyle): number;
 }
 
-function browserCssFont(node: TextLabel, fontSize: number): string {
-	const face = node.FontFace;
-	const fam = (face?.Family ?? "").toLowerCase();
-	const family =
-		fam.includes("mono") || fam.includes("code") || fam.includes("inconsolata") || fam.includes("roboto mono")
-			? "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace"
-			: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-	const weight = face?.Weight?.Value || 400;
-	const italic = face?.Style?.Name === "Italic" ? "italic " : "";
-	return `${italic}${weight} ${fontSize}px ${family}`;
+// shortcut: without real fonts every letter is 0.56 of the text size, so line breaks are estimates.
+const estimated: TextMetrics = {
+	width: (text, { size }) => text.length * size * 0.56,
+	lineHeight: ({ size }) => size * 1.25,
+};
+let metrics = estimated;
+
+/** Measure with real font files. Call without an argument to go back to the estimate. */
+export function setTextMetrics(source: TextMetrics = estimated): void {
+	metrics = source;
 }
 
 const TEXT_MEASURE_CACHE_MAX = 2048;
@@ -92,80 +86,52 @@ interface TextMeasureCache {
 	count: number;
 }
 
+/** Break one paragraph at spaces, and inside a word only when it is wider than the line. */
+function wrapLine(paragraph: string, limit: number, width: (text: string) => number): number[] {
+	const lines: number[] = [];
+	let line = "";
+	for (const word of paragraph.split(" ")) {
+		const joined = line ? line + " " + word : word;
+		if (width(joined) <= limit) {
+			line = joined;
+			continue;
+		}
+		if (line) lines.push(width(line));
+		line = "";
+		for (const letter of word) {
+			if (line && width(line + letter) > limit) {
+				lines.push(width(line));
+				line = "";
+			}
+			line += letter;
+		}
+	}
+	return [...lines, width(line)];
+}
+
 function measureText(cache: TextMeasureCache, node: TextLabel, availWidth: number): Vector2 {
 	const raw = node.Text || (node instanceof TextBox ? node.PlaceholderText : "");
 	const text = node.RichText ? stripRichText(raw) : raw;
-	const fontSize = Math.max(node.TextSize || 14, 1);
-	const charW = fontSize * 0.56;
-	const lineH = Math.ceil(fontSize * 1.25 * (node.LineHeight || 1));
+	const face = node.FontFace;
+	const style: TextStyle = {
+		family: face?.Family ?? "",
+		weight: face?.Weight?.Value || 400,
+		italic: face?.Style?.Name === "Italic",
+		size: Math.max(node.TextSize || 14, 1),
+	};
+	const lineH = Math.ceil(metrics.lineHeight(style) * (node.LineHeight || 1));
+	if (text.length === 0) return new Vector2(0, lineH);
 
-	if (text.length === 0) {
-		return new Vector2(0, lineH);
-	}
-
-	const ctx = getBrowserMeasureCtx();
-	const cssFont = ctx ? browserCssFont(node, fontSize) : "";
 	const wrapWidth = node.TextWrapped && availWidth > 0 ? availWidth : 0;
-	const cacheKey = `${ctx ? cssFont : fontSize}\0${text}\0${wrapWidth}\0${lineH}`;
+	const cacheKey = `${style.family}|${style.weight}|${style.italic}|${style.size}\0${text}\0${wrapWidth}\0${lineH}`;
 	const cached = cache.entries.get(cacheKey);
-	if (cached) {
-		return cached;
-	}
-	if (ctx) {
-		ctx.font = cssFont;
-	}
+	if (cached) return cached;
 
+	const width = (part: string) => metrics.width(part, style);
 	const paragraphs = text.split("\n");
-	let result: Vector2;
-	if (wrapWidth === 0) {
-		let maxW = 0;
-		for (const p of paragraphs) {
-			maxW = Math.max(maxW, ctx ? ctx.measureText(p).width : p.length * charW);
-		}
-		result = new Vector2(ctx ? maxW : Math.ceil(maxW), paragraphs.length * lineH);
-	} else {
-		const maxCharsPerLine = Math.max(Math.floor(availWidth / charW), 1);
-		let totalLines = 0;
-		let maxLineW = 0;
-
-		for (const para of paragraphs) {
-			if (para.length === 0) {
-				totalLines++;
-				continue;
-			}
-			const words = para.split(" ");
-			let curLen = 0;
-			for (const word of words) {
-				if (curLen === 0) {
-					if (word.length > maxCharsPerLine) {
-						const chunks = Math.ceil(word.length / maxCharsPerLine);
-						totalLines += chunks - 1;
-						maxLineW = Math.max(maxLineW, availWidth);
-						curLen = word.length % maxCharsPerLine || maxCharsPerLine;
-					} else {
-						curLen = word.length;
-					}
-				} else if (curLen + 1 + word.length <= maxCharsPerLine) {
-					curLen += 1 + word.length;
-				} else {
-					maxLineW = Math.max(maxLineW, curLen * charW);
-					totalLines++;
-					if (word.length > maxCharsPerLine) {
-						const chunks = Math.ceil(word.length / maxCharsPerLine);
-						totalLines += chunks - 1;
-						maxLineW = Math.max(maxLineW, availWidth);
-						curLen = word.length % maxCharsPerLine || maxCharsPerLine;
-					} else {
-						curLen = word.length;
-					}
-				}
-			}
-			maxLineW = Math.max(maxLineW, curLen * charW);
-			totalLines++;
-		}
-
-		result = new Vector2(Math.min(Math.ceil(maxLineW), Math.ceil(availWidth)), Math.max(totalLines, 1) * lineH);
-	}
+	const lines = wrapWidth ? paragraphs.flatMap((part) => wrapLine(part, wrapWidth + EPSILON, width)) : paragraphs.map(width);
+	const widest = Math.ceil(Math.max(...lines) - EPSILON);
+	const result = new Vector2(wrapWidth ? Math.min(widest, Math.ceil(wrapWidth)) : widest, lines.length * lineH);
 
 	if (cache.count >= TEXT_MEASURE_CACHE_MAX) {
 		cache.entries.clear();
@@ -306,6 +272,9 @@ function layoutGuiObject(
 		const wrapAvailW = !autoX ? innerW : sizeConstraint && Number.isFinite(sizeConstraint.MaxSize.X) ? Math.max(sizeConstraint.MaxSize.X - padX, 0) : 0;
 		const bounds = measureText(frame.text, node, wrapAvailW);
 		node.TextBounds = new Vector2(bounds.X * scale, bounds.Y * scale);
+		// The space LineHeight adds around the letters may stick out without cutting them.
+		const leading = Math.max((node.LineHeight || 1) - 1, 0) * node.TextSize;
+		node.TextFits = (autoX || bounds.X <= innerW + 1) && (autoY || bounds.Y - leading <= innerH + 1);
 		contentW = Math.max(contentW, bounds.X);
 		contentH = Math.max(contentH, bounds.Y);
 	}
@@ -318,8 +287,9 @@ function layoutGuiObject(
 	const initialAbsY = originY * parentScale + h * parentScale * (1 - ownScale) * node.AnchorPoint.Y;
 	const baseOriginX = scale > 0 ? initialAbsX / scale : originX;
 	const baseOriginY = scale > 0 ? initialAbsY / scale : originY;
-	const contentOriginX = baseOriginX + pad.left;
-	const contentOriginY = baseOriginY + pad.top;
+	const scrolled = node instanceof ScrollingFrame ? node.CanvasPosition : Vector2.zero;
+	const contentOriginX = baseOriginX + pad.left - (scale > 0 ? scrolled.X / scale : 0);
+	const contentOriginY = baseOriginY + pad.top - (scale > 0 ? scrolled.Y / scale : 0);
 
 	if (list && visibleKids.length > 0) {
 		const ordered = sortListChildren(visibleKids, list);
@@ -329,10 +299,11 @@ function layoutGuiObject(
 		const gap = list.Padding.Scale * mainAvail + list.Padding.Offset;
 		const mainFlex = isHoriz ? list.HorizontalFlex : list.VerticalFlex;
 		const crossFlex = isHoriz ? list.VerticalFlex : list.HorizontalFlex;
-		const minCrossAvail =
-			sizeConstraint !== undefined
-				? Math.max((isHoriz ? sizeConstraint.MinSize.Y - padY : sizeConstraint.MinSize.X - padX), 0)
-				: 0;
+		const minInnerW = Math.max((sizeConstraint?.MinSize.X ?? 0) - padX, 0);
+		const minInnerH = Math.max((sizeConstraint?.MinSize.Y ?? 0) - padY, 0);
+		const minCrossAvail = isHoriz ? minInnerH : minInnerW;
+		// An automatic size has no room to spare beyond its minimum.
+		const roomMain = isHoriz ? (autoX ? minInnerW : innerW) : autoY ? minInnerH : innerH;
 
 		// Pass 1: Measure natural size of each child
 		const measured: Array<{
@@ -416,7 +387,7 @@ function layoutGuiObject(
 			// Determine line cross size
 			const lineCross = Math.max(
 				...line.map((it) => (isHoriz ? it.h : it.w)),
-				lines.length === 1 && !(isHoriz ? autoY : autoX) ? crossAvail : 0,
+				lines.length === 1 ? ((isHoriz ? autoY : autoX) ? minCrossAvail : crossAvail) : 0,
 				crossFlex === Enum.UIFlexAlignment.Fill ? minCrossAvail : 0,
 			);
 
@@ -424,7 +395,7 @@ function layoutGuiObject(
 			const usedMain = finalMainSizes.reduce((a, b) => a + b, 0);
 			let effGap = gap;
 			let mainCursor = 0;
-			const leftover = Math.max(mainAvail - usedMain - totalGaps, 0);
+			const leftover = Math.max(roomMain - usedMain - totalGaps, 0);
 
 			if (mainFlex === Enum.UIFlexAlignment.SpaceBetween && line.length > 1 && !(isHoriz ? autoX : autoY)) {
 				effGap = (mainAvail - usedMain) / (line.length - 1);
@@ -436,7 +407,7 @@ function layoutGuiObject(
 				const slot = (mainAvail - usedMain) / (line.length + 1);
 				effGap = slot;
 				mainCursor = slot;
-			} else if (!(isHoriz ? autoX : autoY)) {
+			} else {
 				if (isHoriz) {
 					if (list.HorizontalAlignment === Enum.HorizontalAlignment.Center) mainCursor = leftover / 2;
 					else if (list.HorizontalAlignment === Enum.HorizontalAlignment.Right) mainCursor = leftover;
@@ -475,7 +446,7 @@ function layoutGuiObject(
 				const targetW = isHoriz ? mSize : cSize;
 				const targetH = isHoriz ? cSize : mSize;
 
-				const sizeChanged = Math.abs(targetW - it.w) > 0.25 || Math.abs(targetH - it.h) > 0.25;
+				const sizeChanged = Math.abs(targetW - it.w) > EPSILON || Math.abs(targetH - it.h) > EPSILON;
 				if (sizeChanged) {
 					const rebox = layoutGuiObject(
 						frame,
@@ -485,14 +456,14 @@ function layoutGuiObject(
 						childX,
 						childY,
 						scale,
-						Math.abs(targetW - it.w) > 0.25 ? targetW : undefined,
-						Math.abs(targetH - it.h) > 0.25 ? targetH : undefined,
+						Math.abs(targetW - it.w) > EPSILON ? targetW : undefined,
+						Math.abs(targetH - it.h) > EPSILON ? targetH : undefined,
 					);
 					lineMaxCross = Math.max(lineMaxCross, isHoriz ? rebox.h : rebox.w);
 				} else {
 					const dx = (childX - contentOriginX) * scale;
 					const dy = (childY - contentOriginY) * scale;
-					if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) {
+					if (Math.abs(dx) > EPSILON || Math.abs(dy) > EPSILON) {
 						frame.translate(it.child, dx, dy);
 					}
 					lineMaxCross = Math.max(lineMaxCross, isHoriz ? it.h : it.w);
@@ -520,7 +491,7 @@ function layoutGuiObject(
 			const py = ch.Position.Y.Scale * innerH + ch.Position.Y.Offset - ch.AnchorPoint.Y * childBox.h;
 			const dx = px * scale;
 			const dy = py * scale;
-			if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) {
+			if (Math.abs(dx) > EPSILON || Math.abs(dy) > EPSILON) {
 				frame.translate(ch, dx, dy);
 			}
 			contentW = Math.max(contentW, childBox.w);
@@ -617,7 +588,7 @@ export function solveRobloxTree(root: Instance, viewportW: number, viewportH: nu
 					const box = layoutGuiObject(frame, ch, viewportW, viewportH, 0, 0, 1);
 					const px = ch.Position.X.Scale * viewportW + ch.Position.X.Offset - ch.AnchorPoint.X * box.w;
 					const py = ch.Position.Y.Scale * viewportH + ch.Position.Y.Offset - ch.AnchorPoint.Y * box.h;
-					if (Math.abs(px) > 0.25 || Math.abs(py) > 0.25) {
+					if (Math.abs(px) > EPSILON || Math.abs(py) > EPSILON) {
 						frame.translate(ch, px, py);
 					}
 				} else if (ch instanceof ScreenGui) {

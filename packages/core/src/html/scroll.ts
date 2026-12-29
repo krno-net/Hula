@@ -2,6 +2,29 @@
 // and disables scrolling while Ctrl is held so Ctrl+Scroll zooms cleanly without nudging scrollbars.
 import { isCtrlDown, isCtrlKey, onInputBegan, onInputEnded } from "../input";
 
+function overlaps(a: GuiObject, b: GuiObject): boolean {
+	const [p, q] = [a.AbsolutePosition, b.AbsolutePosition];
+	const [s, t] = [a.AbsoluteSize, b.AbsoluteSize];
+	return p.X < q.X + t.X && q.X < p.X + s.X && p.Y < q.Y + t.Y && q.Y < p.Y + s.Y;
+}
+
+/** Whether Roblox draws `a` over `b`: a child covers its parent, then ZIndex and order decide between siblings. */
+function isInFront(a: ScrollingFrame, b: ScrollingFrame): boolean {
+	if (a.IsDescendantOf(b)) return true;
+	// The pointer left `b` for `a`, and the event for leaving is still to come.
+	if (!overlaps(a, b)) return true;
+	let from: Instance = a;
+	while (from.Parent !== undefined && !b.IsDescendantOf(from.Parent)) from = from.Parent;
+	const shared = from.Parent;
+	// Lists in separate roots have no order here. The one entered last wins.
+	if (shared === undefined || b === shared || b.IsDescendantOf(a)) return shared === undefined;
+	const siblings = shared.GetChildren();
+	const other = siblings.find((node) => node === b || b.IsDescendantOf(node));
+	if (other === undefined) return true;
+	const level = (node: Instance) => (node.IsA("GuiObject") ? node.ZIndex : 0);
+	return level(from) !== level(other) ? level(from) > level(other) : siblings.indexOf(from) > siblings.indexOf(other);
+}
+
 export class ScrollManager {
 	private readonly frames = new Set<ScrollingFrame>();
 	private readonly hovered: ScrollingFrame[] = [];
@@ -61,12 +84,19 @@ export class ScrollManager {
 		}
 	}
 
+	/** The list in front. The pointer can enter nested and covered lists together, in any order. */
+	private current(): ScrollingFrame | undefined {
+		let found: ScrollingFrame | undefined;
+		for (const frame of this.hovered) if (found === undefined || isInFront(frame, found)) found = frame;
+		return found;
+	}
+
 	private sync() {
 		if (this.ctrlHeld) {
 			for (const frame of this.frames) frame.ScrollingEnabled = false;
 			return;
 		}
-		const active = this.hovered[this.hovered.size() - 1];
+		const active = this.current();
 		if (active === undefined) {
 			for (const frame of this.frames) frame.ScrollingEnabled = true;
 			return;

@@ -5,6 +5,11 @@
     padding: 3rem; font-size: 0.875rem; color: var(--muted-foreground); cursor: default;
   }
 
+  button.context-menu-trigger {
+    background: transparent; font-family: inherit;
+    &:focus-visible { outline: 2px solid var(--ring); }
+  }
+
   .context-menu {
     margin: 0; border: 1px solid var(--border); border-radius: var(--radius-lg);
     background-color: var(--popover); color: var(--popover-foreground);
@@ -19,7 +24,9 @@
     .context-menu:popover-open { opacity: 0; transform: scale(0.95); }
   }
 
-  .context-menu-item {
+  .context-menu-root .context-menu { position-try-fallbacks: flip-inline flip-block; }
+
+  .context-menu-item, .context-menu-sub-trigger {
     display: flex; align-items: center; gap: 0.5rem; width: 100%;
     padding: 0.375rem 0.5rem; border: none; border-radius: var(--radius-md);
     background: transparent; color: var(--popover-foreground);
@@ -28,7 +35,26 @@
 
     &:hover, &[data-highlighted] { background-color: var(--accent); color: var(--accent-foreground); }
     &:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+    & svg { width: 1rem; height: 1rem; flex-shrink: 0; }
   }
 
+  .context-menu-item[data-variant="destructive"] {
+    color: var(--destructive);
+    &:hover, &[data-highlighted] { background-color: var(--destructive); color: var(--destructive-foreground); }
+  }
+
+  .context-menu-trigger:disabled, .context-menu-item:disabled, .context-menu-sub-trigger:disabled {
+    pointer-events: none; opacity: 0.5;
+  }
+
+  .context-menu-sub-trigger[aria-expanded="true"] { background-color: var(--accent); color: var(--accent-foreground); }
+  .context-menu-sub-trigger > svg { margin-left: auto; }
+  .context-menu-indicator { width: 1rem; height: 1rem; flex-shrink: 0; }
+  .context-menu-label { padding: 0.375rem 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--muted-foreground); }
+  .context-menu-shortcut { margin-left: auto; flex-shrink: 0; font-size: 0.75rem; color: var(--muted-foreground); }
   .context-menu-separator { height: 1px; background-color: var(--border); margin: 0.25rem -0.25rem; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .context-menu, .context-menu-item, .context-menu-sub-trigger { transition: none; }
+  }
 }

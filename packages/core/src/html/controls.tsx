@@ -1,11 +1,12 @@
 // Native pieces of HTML controls that CSS alone cannot draw: list markers, the range slider,
 // the <select> popup, progress fills, and the event objects handlers receive.
-import React, { createContext, useEffect, useRef, useState } from "@rbxts/react";
+import React, { createContext, useEffect, useMemo, useRef, useState } from "@rbxts/react";
 import { createPortal } from "@rbxts/react-roblox";
 import { RunService } from "@rbxts/services";
 import { onInputChanged, onInputEnded } from "../input";
 import { selectGlyphProps, type SelectTextProps } from "../layout/layout";
-import type { ResolvedIcon } from "./icons";
+import { iconImageProps, type ResolvedIcon } from "./icons";
+import { firstLook, propertiesOf, useAnimated, useKeyframes, type KeyframeRun, type Transitions } from "./motion";
 
 /** What event handlers receive, shaped like the DOM's: e.target.value, e.target.checked, e.offsetX. */
 export interface HulaEvent {
@@ -133,6 +134,8 @@ export function RangeParts(props: {
 	onValue: (value: number) => void;
 	look?: RangeLook;
 	unit?: string;
+	/** opacity: 0. The slider still takes input. */
+	hidden?: boolean;
 }) {
 	const [dragging, setDragging] = useState(false);
 	const [hovered, setHovered] = useState(false);
@@ -277,6 +280,7 @@ export function RangeParts(props: {
 	const thumbColor = look?.thumbColor ?? props.accent;
 	const valueLabel = props.unit !== undefined && props.unit !== "" ? `${props.value}${props.unit}` : tostring(props.value);
 	const pillW = math.max(40, valueLabel.size() * 7 + 16);
+	if (props.hidden) return <></>;
 	const pillTextColor = isLightColor(thumbColor) ? Color3.fromRGB(10, 10, 9) : Color3.fromRGB(244, 242, 239);
 
 	return (
@@ -499,7 +503,7 @@ function OptionRow({ option, selected, style, order, onPick }: {
 						Size={UDim2.fromOffset(14, 14)}
 						BackgroundTransparency={1}
 						BorderSizePixel={0}
-						Image={checkIcon.value}
+						{...iconImageProps(checkIcon)}
 						ImageColor3={style.text.TextColor3}
 						ImageTransparency={transparency}
 						ScaleType={Enum.ScaleType.Fit}
@@ -583,33 +587,74 @@ export function SelectPopup(props: {
 	);
 }
 
+/** A child instance (UIStroke, UIScale) whose properties transition like the element's own. */
+export function AnimatedPart({
+	className,
+	values,
+	transitions,
+	initial,
+	run,
+	children,
+}: {
+	className: string;
+	values: Record<string, unknown>;
+	transitions?: Transitions;
+	/** Values from @starting-style, shown first. */
+	initial?: Record<string, unknown>;
+	run?: KeyframeRun;
+	children?: React.ReactNode;
+}) {
+	const [host, setHost] = useState<Instance>();
+	const own: Record<string, unknown> = { ...values };
+	const owned = useMemo(() => (run !== undefined ? propertiesOf(run) : undefined), [run?.signature]);
+	const released = useKeyframes(host, run);
+	useAnimated(host, own, transitions, className, firstLook(run, initial), released ? undefined : owned);
+	own.ref = setHost; // a stable ref: a new callback each render would detach and reattach every time
+	return (React.createElement as unknown as (...args: unknown[]) => React.Element)(className, own, children);
+}
+
 /** A modal <dialog>: its ::backdrop over the page, with the dialog on top. A click on the backdrop calls onBackdrop. */
 export function ModalLayer({
 	overlay,
 	shade,
 	transparency,
+	from,
+	transitions,
+	exiting,
 	onBackdrop,
 	children,
 }: {
 	overlay: Frame;
 	shade: Color3;
 	transparency: number;
+	/** The backdrop's transparency before it fades in. */
+	from?: number;
+	transitions?: Transitions;
+	exiting: boolean;
 	onBackdrop?: () => void;
 	children: React.ReactNode;
 }) {
 	return createPortal(
 		<frame key="modal" Size={UDim2.fromScale(1, 1)} BackgroundTransparency={1} ZIndex={10}>
-			<textbutton
+			<AnimatedPart
 				key="backdrop"
-				Size={UDim2.fromScale(1, 1)}
-				BackgroundColor3={shade}
-				BackgroundTransparency={transparency}
-				BorderSizePixel={0}
-				AutoButtonColor={false}
-				Modal={true}
-				Text=""
-				ZIndex={0}
-				Event={{ Activated: () => onBackdrop?.() }}
+				className="TextButton"
+				transitions={transitions}
+				initial={from !== undefined ? { BackgroundTransparency: from } : undefined}
+				values={{
+					Name: "backdrop",
+					Size: UDim2.fromScale(1, 1),
+					BackgroundColor3: shade,
+					BackgroundTransparency: transparency,
+					BorderSizePixel: 0,
+					AutoButtonColor: false,
+					// A closing dialog gives the pointer back at once.
+					Modal: !exiting,
+					Active: !exiting,
+					Text: "",
+					ZIndex: 0,
+					Event: { Activated: () => onBackdrop?.() },
+				}}
 			/>
 			{children}
 		</frame>,

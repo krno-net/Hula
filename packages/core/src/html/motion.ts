@@ -1,10 +1,11 @@
 // CSS motion on Roblox tweens: transition, @starting-style entry, and @keyframes animation.
-import { useEffect, useRef } from "@rbxts/react";
+import { useEffect, useRef, useState } from "@rbxts/react";
 import { TweenService } from "@rbxts/services";
 import type { Computed } from "../css/cascade";
 import { splitTop, trim } from "../css/values";
 
 /** Each animatable Roblox property and the CSS properties that drive it. */
+const FLOW_MOVES = ["transform", "translate", "left", "top", "right", "bottom", "inset"];
 const SOURCES: Record<string, string[]> = {
 	BackgroundColor3: ["background-color", "background"],
 	BackgroundTransparency: ["background-color", "background", "opacity"],
@@ -21,6 +22,11 @@ const SOURCES: Record<string, string[]> = {
 	Color: ["border-color", "border"],
 	Transparency: ["border-color", "border", "opacity"],
 	Thickness: ["border-width", "border"],
+	// UIPadding moves an element inside a row or column.
+	PaddingTop: FLOW_MOVES,
+	PaddingRight: FLOW_MOVES,
+	PaddingBottom: FLOW_MOVES,
+	PaddingLeft: FLOW_MOVES,
 };
 
 export type Transitions = Map<string, TweenInfo>;
@@ -106,17 +112,25 @@ function parseTransitions(c: Computed): Transitions | undefined {
 	} else {
 		const shorthand = c.props.get("transition");
 		if (shorthand === undefined) return undefined;
+		// A longhand after the shorthand replaces that part of it.
+		const [ownDuration, ownTiming, ownDelay] = ["duration", "timing-function", "delay"].map((part) => c.props.get(`transition-${part}`));
 		for (const item of splitTop(shorthand.lower(), ",")) {
 			let property = "all";
 			let timing = "ease";
+			let discrete = false;
 			const times: number[] = [];
 			for (const token of splitTop(trim(item), " ")) {
 				const t = seconds(token);
 				if (t !== undefined) times.push(t);
 				else if (isTiming(token)) timing = token;
+				else if (token === "allow-discrete") discrete = true;
 				else property = token;
 			}
-			add(property, times[0] ?? 0, timing, times[1] ?? 0);
+			if (property !== "display" || discrete) {
+				const duration = ownDuration !== undefined ? seconds(trim(ownDuration)) : times[0];
+				const delay = ownDelay !== undefined ? seconds(trim(ownDelay)) : times[1];
+				add(property, duration ?? 0, ownTiming !== undefined ? trim(ownTiming) : timing, delay ?? 0);
+			}
 		}
 	}
 	return out.size() > 0 ? out : undefined;
@@ -130,6 +144,13 @@ function tweenFor(robloxProp: string, transitions: Transitions): TweenInfo | und
 	return transitions.get("all");
 }
 
+/** The color that a fully clear value keeps. CSS fades "transparent" without passing through black. */
+const COLOR_OF: Record<string, string> = {
+	BackgroundTransparency: "BackgroundColor3",
+	TextTransparency: "TextColor3",
+	Transparency: "Color",
+};
+
 /** Whether any transition targets UIStroke properties (border, border-color, border-width, opacity, or all). */
 export function transitionsStroke(transitions: Transitions | undefined): boolean {
 	if (transitions === undefined) return false;
@@ -141,6 +162,13 @@ export function transitionsStroke(transitions: Transitions | undefined): boolean
 		transitions.has("opacity")
 	);
 }
+
+export interface Recentred {
+	position: UDim2;
+	anchor: Vector2;
+}
+
+const NOT_RECENTRED: Recentred = { position: new UDim2(), anchor: Vector2.zero };
 
 /**
  * Animates an instance's properties instead of letting React set them. Once an element has transitions, React
@@ -155,20 +183,44 @@ export function useAnimated(
 	identity: string,
 	initial?: Record<string, unknown>,
 	owned?: ReadonlySet<string>,
+	/** Position without its transform. While this stays the same, a move of any length plays. */
+	still?: UDim2,
+	/** The part of Position and AnchorPoint that only keeps the anchor in the middle. It follows the size at once. */
+	recentred: Recentred = NOT_RECENTRED,
 ) {
-	const memo = useRef<{ identity?: string; frozen?: Map<string, unknown>; applied: Map<string, unknown>; activeTweens: Tween[] }>({
+	const memo = useRef<{
+		identity?: string;
+		frozen?: Map<string, unknown>;
+		applied: Map<string, unknown>;
+		/** The running tween of each property, so a direct change can stop exactly that one. */
+		tweens: Map<string, Tween>;
+		owned?: ReadonlySet<string>;
+		still?: UDim2;
+		recentred: Recentred;
+		/** What the last render showed, for a transition that starts together with the change it plays. */
+		shown?: Record<string, unknown>;
+		/** Colors that a fade to clear passed over, for when it shows again. */
+		owed: Map<string, unknown>;
+	}>({
+		recentred,
+		owed: new Map(),
 		applied: new Map(),
-		activeTweens: [],
+		tweens: new Map(),
 	}).current;
 	const identityChanged = memo.identity !== identity;
 	if (identityChanged) {
 		// Different Roblox class, HTML tag, or sizing mode means we reset frozen values and cancel stale tweens.
-		for (const tw of memo.activeTweens) tw.Cancel();
-		memo.activeTweens = [];
+		for (const [, tween] of memo.tweens) tween.Cancel();
+		memo.tweens.clear();
 		memo.identity = identity;
 		memo.frozen = undefined;
 		memo.applied = new Map();
+		memo.shown = undefined;
 	}
+
+	// A keyframe animation that let go leaves its last values behind.
+	if (memo.owned !== undefined) for (const key of memo.owned) if (owned?.has(key) !== true) memo.applied.delete(key);
+	memo.owned = owned;
 
 	const hasAnyMotion = transitions !== undefined || initial !== undefined || owned !== undefined;
 	let changes: Array<[string, unknown]> | undefined;
@@ -176,8 +228,8 @@ export function useAnimated(
 	if (!hasAnyMotion) {
 		// When an element no longer has transitions/keyframes, unfreeze immediately and sync host to React's real props.
 		if (memo.frozen !== undefined) {
-			for (const tw of memo.activeTweens) tw.Cancel();
-			memo.activeTweens = [];
+			for (const [, tween] of memo.tweens) tween.Cancel();
+			memo.tweens.clear();
 			for (const [key] of memo.frozen) {
 				const target = props[key];
 				if (target !== undefined) {
@@ -209,7 +261,7 @@ export function useAnimated(
 				continue;
 			}
 			if (!frozen.has(key)) {
-				const first = initial?.[key] ?? target;
+				const first = initial?.[key] ?? memo.shown?.[key] ?? target;
 				frozen.set(key, first);
 				memo.applied.set(key, first);
 			}
@@ -221,16 +273,56 @@ export function useAnimated(
 		}
 	}
 
+	memo.shown = props;
+
 	useEffect(() => {
+		const stayed = still !== undefined && still === memo.still;
+		memo.still = still;
+		const before = memo.recentred;
+		memo.recentred = recentred;
 		if (host === undefined || changes === undefined) return;
-		const groups = new Map<TweenInfo, Record<string, unknown>>();
+		const live = host as unknown as Record<string, unknown>;
+		if (before.position !== recentred.position && memo.frozen?.has("Position") === true) {
+			memo.tweens.get("Position")?.Cancel();
+			live.Position = (live.Position as UDim2).add(recentred.position.sub(before.position));
+		}
+		if (before.anchor !== recentred.anchor && memo.frozen?.has("AnchorPoint") === true) {
+			memo.tweens.get("AnchorPoint")?.Cancel();
+			live.AnchorPoint = (live.AnchorPoint as Vector2).add(recentred.anchor.sub(before.anchor));
+		}
+		for (const [transparency, color] of pairs(COLOR_OF)) {
+			const target = props[transparency] !== undefined ? changes.find(([key]) => key === transparency)?.[1] : undefined;
+			let at = changes.findIndex(([key]) => key === color);
+			const owed = memo.owed.get(color);
+			if (at >= 0 || target !== undefined) memo.owed.delete(color);
+			if (target === undefined) continue;
+			// Fading out keeps the color it had. Fading in from nothing starts with the new color.
+			if (target === 1) {
+				if (at < 0) continue;
+				memo.owed.set(color, changes[at][1]);
+				memo.applied.set(color, changes[at][1]);
+				changes.remove(at);
+				continue;
+			}
+			if (at < 0 && owed !== undefined) {
+				at = changes.size();
+				changes.push([color, owed]);
+			}
+			if (at >= 0 && live[transparency] === 1) {
+				memo.applied.set(color, changes[at][1]);
+				memo.tweens.get(color)?.Cancel();
+				memo.tweens.delete(color);
+				live[color] = changes[at][1];
+				changes.remove(at);
+			}
+		}
 		for (const [key, target] of changes) {
 			if (memo.frozen !== undefined && memo.frozen.has(key)) memo.applied.set(key, target);
 			if (owned?.has(key)) continue;
 			const info = transitions !== undefined ? tweenFor(key, transitions) : undefined;
 			// Snap large Position jumps (e.g. popover opening at anchor from (0,0) or relocating) instead of flying across the screen.
 			let snap = info === undefined;
-			if (!snap && key === "Position" && typeIs(target, "UDim2")) {
+			if (!snap && !stayed && key === "Position" && typeIs(target, "UDim2")) {
 				const prev = (host as unknown as Record<string, unknown>).Position;
 				if (typeIs(prev, "UDim2")) {
 					const dx = math.abs(target.X.Offset - prev.X.Offset);
@@ -240,23 +332,15 @@ export function useAnimated(
 				}
 			}
 			if (snap) {
-				(host as unknown as Record<string, unknown>)[key] = target;
+				memo.tweens.get(key)?.Cancel();
+				memo.tweens.delete(key);
+				live[key] = target;
 				continue;
 			}
-			let goals = groups.get(info!);
-			if (goals === undefined) {
-				goals = {};
-				groups.set(info!, goals);
-			}
-			goals[key] = target;
+			const tween = TweenService.Create(host, info!, { [key]: target } as never);
+			memo.tweens.set(key, tween);
+			tween.Play();
 		}
-		const played: Tween[] = [];
-		for (const [info, goals] of groups) {
-			const tw = TweenService.Create(host, info, goals as never);
-			played.push(tw);
-			tw.Play();
-		}
-		if (played.size() > 0) memo.activeTweens = played;
 	});
 }
 
@@ -269,6 +353,12 @@ export interface KeyframeRun {
 	delay: number;
 	iterations: number;
 	alternate: boolean;
+	/** Show the first stop while the delay runs. */
+	early: boolean;
+	/** Keep the last stop after the end. */
+	holds: boolean;
+	/** The element's own values for the animated properties. */
+	base: Record<string, unknown>;
 	style: Enum.EasingStyle;
 	direction: Enum.EasingDirection;
 	/** Changes when the animation itself changes, to restart it. */
@@ -281,13 +371,15 @@ export interface AnimationSpec {
 	delay: number;
 	iterations: number;
 	alternate: boolean;
+	early: boolean;
+	holds: boolean;
 	timing: string;
 }
 
 /** Reads `animation` (or its longhands). Only the first animation in a list runs. */
 export function readAnimation(c: Computed): AnimationSpec | undefined {
 	const shorthand = c.props.get("animation");
-	const spec: AnimationSpec = { name: "none", duration: 0, delay: 0, iterations: 1, alternate: false, timing: "ease" };
+	const spec: AnimationSpec = { name: "none", duration: 0, delay: 0, iterations: 1, alternate: false, early: false, holds: false, timing: "ease" };
 	if (shorthand !== undefined) {
 		const times: number[] = [];
 		for (const token of splitTop(trim(splitTop(shorthand, ",")[0] ?? ""), " ")) {
@@ -297,7 +389,10 @@ export function readAnimation(c: Computed): AnimationSpec | undefined {
 			else if (token === "infinite") spec.iterations = math.huge;
 			else if (tonumber(token) !== undefined) spec.iterations = tonumber(token)!;
 			else if (token === "alternate" || token === "alternate-reverse") spec.alternate = true;
-			else if (!["normal", "reverse", "forwards", "backwards", "both", "none", "running", "paused"].includes(token))
+			else if (token === "backwards" || token === "both" || token === "forwards") {
+				spec.early = token !== "forwards";
+				spec.holds = token !== "backwards";
+			} else if (!["normal", "reverse", "none", "running", "paused"].includes(token))
 				spec.name = token;
 		}
 		spec.duration = times[0] ?? 0;
@@ -315,10 +410,15 @@ export function readAnimation(c: Computed): AnimationSpec | undefined {
 	if (count !== undefined) spec.iterations = count === "infinite" ? math.huge : (tonumber(count) ?? 1);
 	const direction = get("animation-direction");
 	if (direction !== undefined) spec.alternate = direction.sub(1, 9) === "alternate";
+	const fill = get("animation-fill-mode");
+	if (fill !== undefined) {
+		spec.early = fill === "backwards" || fill === "both";
+		spec.holds = fill === "forwards" || fill === "both";
+	}
 	return spec.name !== "none" && spec.duration > 0 ? spec : undefined;
 }
 
-export function keyframeRun(spec: AnimationSpec, frames: KeyframeRun["frames"]): KeyframeRun {
+export function keyframeRun(spec: AnimationSpec, frames: KeyframeRun["frames"], base: Record<string, unknown>): KeyframeRun {
 	const [style, direction] = easing(spec.timing);
 	return {
 		frames,
@@ -326,46 +426,85 @@ export function keyframeRun(spec: AnimationSpec, frames: KeyframeRun["frames"]):
 		delay: spec.delay,
 		iterations: spec.iterations,
 		alternate: spec.alternate,
+		early: spec.early,
+		holds: spec.holds,
+		base,
 		style,
 		direction,
 		signature: `${spec.name}|${spec.duration}|${spec.delay}|${spec.iterations}|${spec.alternate}|${spec.timing}`,
 	};
 }
 
-/** Plays a keyframe animation on an instance until it ends, changes, or the element goes away. */
-export function useKeyframes(host: Instance | undefined, run: KeyframeRun | undefined) {
+export function propertiesOf(run: KeyframeRun): Set<string> {
+	const out = new Set<string>();
+	for (const [key] of pairs(run.frames[0].props)) out.add(key as string);
+	return out;
+}
+
+/** What a new element shows in its first frame, so it never flashes its final look before its entry plays. */
+export function firstLook(run: KeyframeRun | undefined, initial?: Record<string, unknown>): Record<string, unknown> | undefined {
+	if (run === undefined || run.iterations <= 0 || (run.delay > 0 && !run.early)) return initial;
+	return { ...initial, ...run.frames[0].props };
+}
+
+/**
+ * Plays a keyframe animation on an instance until it ends, changes, or the element goes away.
+ * Returns true once it has ended and hover, press and other styles may drive its properties again. An animation
+ * that holds a last stop unlike the element's own style keeps them.
+ */
+export function useKeyframes(host: Instance | undefined, run: KeyframeRun | undefined): boolean {
 	const latest = useRef(run);
 	latest.current = run;
+	const [released, setReleased] = useState<string>();
+	const finish = (played: KeyframeRun, last: Record<string, unknown>) => {
+		const { holds, base } = latest.current ?? played;
+		if (holds) for (const [key, value] of pairs(last)) if (base[key as string] !== value) return;
+		setReleased(played.signature);
+	};
 	useEffect(() => {
+		setReleased(undefined);
 		if (host === undefined || run === undefined || run.frames.size() < 2) return;
 		let alive = true;
 		let tween: Tween | undefined;
+		let done: RBXScriptConnection | undefined;
 		const apply = (props: Record<string, unknown>) => {
 			for (const [key, value] of pairs(props)) (host as unknown as Record<string, unknown>)[key as string] = value;
 		};
-		task.spawn(() => {
-			if (run.delay > 0) task.wait(run.delay);
-			let forward = true;
-			for (let i = 0; alive && i < run.iterations; i++) {
-				const frames = latest.current?.frames ?? run.frames;
-				const order = forward ? frames : frames.map((_, j) => frames[frames.size() - 1 - j]);
-				apply(order[0].props);
-				for (let k = 1; alive && k < order.size(); k++) {
-					const span = math.abs(order[k].offset - order[k - 1].offset) * run.duration;
-					if (span <= 0) {
-						apply(order[k].props);
-						continue;
-					}
-					tween = TweenService.Create(host, new TweenInfo(span, run.style, run.direction), order[k].props as never);
-					tween.Play();
-					tween.Completed.Wait();
-				}
-				if (run.alternate) forward = !forward;
+		const playFrom = (iteration: number, stop: number, order: KeyframeRun["frames"]) => {
+			let k = stop;
+			// Stops at the same offset are a jump.
+			while (k < order.size() && order[k].offset === order[k - 1].offset) {
+				apply(order[k].props);
+				k++;
 			}
-		});
+			if (k >= order.size()) {
+				if (iteration + 1 < run.iterations) start(iteration + 1);
+				else finish(run, order[order.size() - 1].props);
+				return;
+			}
+			const span = math.abs(order[k].offset - order[k - 1].offset) * run.duration;
+			tween = TweenService.Create(host, new TweenInfo(span, run.style, run.direction), order[k].props as never);
+			tween.Play();
+			done = tween.Completed.Once((state) => {
+				if (alive && state === Enum.PlaybackState.Completed) playFrom(iteration, k + 1, order);
+			});
+		};
+		const start = (iteration: number) => {
+			const frames = latest.current?.frames ?? run.frames;
+			const backward = run.alternate && iteration % 2 === 1;
+			const order = backward ? frames.map((_, j) => frames[frames.size() - 1 - j]) : frames;
+			apply(order[0].props);
+			playFrom(iteration, 1, order);
+		};
+		if (run.delay > 0 && run.early) apply(run.frames[0].props);
+		const pending = run.delay > 0 ? task.delay(run.delay, () => start(0)) : undefined;
+		if (pending === undefined && run.iterations > 0) start(0);
 		return () => {
 			alive = false;
+			if (pending !== undefined) task.cancel(pending);
+			done?.Disconnect();
 			tween?.Cancel();
 		};
 	}, [host, run?.signature]);
+	return run !== undefined && released === run.signature;
 }

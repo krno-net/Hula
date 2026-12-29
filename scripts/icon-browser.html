@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hula icons</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/theme.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; display: grid; grid-template: "sets main" minmax(0, 1fr) / 272px minmax(0, 1fr); background: var(--background); color: var(--foreground); font: 14px/1.5 var(--font-sans); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 16px; font-weight: 600; }
+h2 { font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+a { color: inherit; text-underline-offset: 3px; }
+code { font-family: var(--font-mono); font-size: 13px; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.muted { color: var(--muted-foreground); }
+.line-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+nav { grid-area: sets; display: flex; flex-direction: column; min-height: 0; background: var(--sidebar); border-right: 1px solid var(--sidebar-border); }
+.nav-top { display: flex; align-items: center; justify-content: space-between; padding: 16px 12px 12px 20px; }
+.icon-button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--radius-md); background: none; }
+.icon-button:hover { background: var(--sidebar-accent); }
+.filter { display: grid; grid-template-columns: 1fr 1fr; margin: 0 12px 12px; padding: 3px; border-radius: var(--radius-lg); background: var(--muted); }
+.filter button { height: 28px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); }
+.filter button[aria-pressed="true"] { background: var(--background); color: var(--foreground); box-shadow: var(--shadow-sm); }
+#sets { flex: 1; min-height: 0; margin: 0; padding: 0 12px 12px; overflow-y: auto; list-style: none; }
+#sets button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; }
+#sets button:hover, #sets button[aria-current="true"] { background: var(--sidebar-accent); }
+#sets button[aria-current="true"] { font-weight: 500; }
+#sets .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sets .count { color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
+#sets p { padding: 8px; }
+
+main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+header { display: grid; gap: 16px; padding: 24px 24px 16px; }
+header p { margin-top: 4px; }
+#set-select { display: none; }
+.search { position: relative; }
+.search .line-icon { position: absolute; left: 12px; top: 12px; color: var(--muted-foreground); pointer-events: none; }
+#search { width: 100%; height: 40px; padding: 0 12px 0 36px; border: 1px solid var(--input); border-radius: var(--radius-md); background: transparent; }
+#search::placeholder { color: var(--muted-foreground); opacity: 1; }
+
+#scroller { position: relative; flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); }
+#grid { position: relative; margin: 16px 24px; }
+.tile { position: absolute; display: grid; place-items: center; border: 0; border-radius: var(--radius-md); background: none; }
+.tile:hover { background: var(--accent); }
+.tile[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
+.sprite { display: block; flex: none; }
+#message { padding: 48px 24px; text-align: center; }
+
+#detail { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 20px; align-items: start; padding: 20px 24px; border-top: 1px solid var(--border); }
+#detail .preview { padding: 12px; border-radius: var(--radius-lg); background: var(--muted); }
+#detail h3 { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+#snippets { display: grid; gap: 8px; margin-top: 12px; }
+.snippet { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 640px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: none; text-align: left; }
+.snippet:hover { background: var(--accent); }
+.snippet code { min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+	body { grid-template: "sets" auto "main" minmax(0, 1fr) / minmax(0, 1fr); }
+	nav { border-right: 0; border-bottom: 1px solid var(--sidebar-border); }
+	.nav-top { padding: 12px 12px 8px 16px; }
+	#sets { display: none; }
+	#set-select { display: block; width: 100%; height: 40px; padding: 0 8px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--background); }
+	header { padding: 16px 16px 12px; }
+	#grid { margin: 12px 16px; }
+	#detail { gap: 4px 12px; padding: 16px; }
+	#title { display: none; }
+	header p { margin-top: 0; }
+}
+@media (max-height: 560px) {
+	body { height: auto; }
+	nav { max-height: 100dvh; }
+	#scroller { flex: none; height: 240px; }
+}
+</style>
+</head>
+<body class="dark">
+<nav aria-label="Icon sets">
+	<div class="nav-top">
+		<h1>Hula icons</h1>
+		<button class="icon-button" id="theme" aria-label="Switch between light and dark">
+			<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="m12 8 6.5-1.5M12 13h9M12 18l5-1"/></svg>
+		</button>
+	</div>
+	<div class="filter" role="group" aria-label="Which sets to show">
+		<button data-filter="all">All</button>
+		<button data-filter="uploaded">On Roblox</button>
+	</div>
+	<ul id="sets"></ul>
+</nav>
+<main>
+	<header>
+		<select id="set-select" aria-label="Icon set"></select>
+		<div>
+			<h2 id="title"></h2>
+			<p class="muted" id="about"></p>
+		</div>
+		<label class="search">
+			<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+			<input id="search" type="search" autocomplete="off" spellcheck="false" aria-label="Search icons">
+		</label>
+	</header>
+	<div id="scroller">
+		<div id="grid" role="group" aria-label="Icons"></div>
+		<p id="message" class="muted" hidden></p>
+	</div>
+	<section id="detail" aria-label="Selected icon" hidden>
+		<div class="preview"></div>
+		<div>
+			<h3></h3>
+			<p class="muted" id="where"></p>
+			<div id="snippets"></div>
+		</div>
+		<button class="icon-button" id="close" aria-label="Close">
+			<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+		</button>
+	</section>
+	<div id="status" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
+</main>
+<script type="module">
+const $ = (selector) => document.querySelector(selector);
+const number = new Intl.NumberFormat("en");
+const [scroller, grid, search, detail] = [$("#scroller"), $("#grid"), $("#search"), $("#detail")];
+const tile = 56;
+const iconSize = 24;
+
+const { layout, sets } = await (await fetch("/api/sets")).json();
+const byPrefix = new Map(sets.map((set) => [set.prefix, set]));
+const perSheet = layout.columns ** 2;
+const params = new URLSearchParams(location.search);
+const state = {
+	set: byPrefix.has(params.get("set")) ? params.get("set") : params.has("q") ? "" : byPrefix.has("lucide") ? "lucide" : sets[0].prefix,
+	filter: params.get("show") === "uploaded" ? "uploaded" : "all",
+	icons: [],
+	picked: undefined,
+	focus: 0,
+};
+search.value = params.get("q") ?? "";
+
+function element(tag, props = {}, ...children) {
+	const node = Object.assign(document.createElement(tag), props);
+	node.append(...children);
+	return node;
+}
+
+function place(cell) {
+	const position = cell % perSheet;
+	const inset = (layout.cell - layout.size) / 2;
+	return {
+		sheet: Math.floor(cell / perSheet),
+		x: (position % layout.columns) * layout.cell + inset,
+		y: Math.floor(position / layout.columns) * layout.cell + inset,
+	};
+}
+
+// Draw from the uploaded sheet itself. One-color icons use it as a mask, the way Roblox tints them.
+function sprite([prefix, , cell], size) {
+	const { sheet, x, y } = place(cell);
+	const scale = size / layout.size;
+	const image = `url("/sheets/${prefix}/${sheet + 1}.png") ${-x * scale}px ${-y * scale}px / ${layout.sheet * scale}px`;
+	const node = element("span", { className: "sprite" });
+	node.style.cssText = `width:${size}px;height:${size}px`;
+	if (byPrefix.get(prefix).palette) node.style.background = image;
+	else {
+		node.style.mask = image;
+		node.style.background = "currentColor";
+	}
+	return node;
+}
+
+const visibleSets = () => sets.filter((set) => state.filter === "all" || set.uploaded.length > 0);
+
+function drawSets() {
+	const shown = visibleSets();
+	const total = shown.reduce((sum, set) => sum + set.count, 0);
+	const row = (prefix, name, count) => {
+		const button = element("button", { onclick: () => choose(prefix) }, element("span", { className: "name", textContent: name, title: name }), element("span", { className: "count", textContent: number.format(count) }));
+		button.dataset.set = prefix;
+		button.setAttribute("aria-current", String(prefix === state.set));
+		return element("li", {}, button);
+	};
+	$("#sets").replaceChildren(
+		...(shown.length > 0 ? [row("", "All sets", total), ...shown.map((set) => row(set.prefix, set.info.name, set.count))] : [element("li", {}, element("p", { className: "muted", textContent: "No sets are on Roblox yet." }))]),
+	);
+	$("#set-select").replaceChildren(new Option("All sets", ""), ...shown.map((set) => new Option(set.info.name, set.prefix)));
+	$("#set-select").value = state.set;
+	for (const button of document.querySelectorAll("[data-filter]")) button.setAttribute("aria-pressed", String(button.dataset.filter === state.filter));
+}
+
+function drawHeader() {
+	const set = byPrefix.get(state.set);
+	const total = visibleSets().reduce((sum, each) => sum + each.count, 0);
+	$("#title").textContent = set ? set.info.name : "All sets";
+	search.placeholder = `Search ${number.format(set ? set.count : total)} icons`;
+	const about = $("#about");
+	if (!set) return about.replaceChildren(`${number.format(visibleSets().length)} sets`);
+	const link = (text, href) => (/^https?:\/\//.test(href ?? "") ? element("a", { textContent: text, href, target: "_blank", rel: "noreferrer" }) : text);
+	about.replaceChildren("By ", link(set.info.author?.name ?? "unknown", set.info.author?.url), ", ", link(`${set.info.license?.title} license`, set.info.license?.url), set.uploaded.length > 0 ? ". On Roblox." : ". Not on Roblox yet.");
+}
+
+let columns = 1;
+/** Draws only the rows on screen, since a set can hold over 30,000 icons. */
+function drawGrid() {
+	const width = grid.clientWidth;
+	columns = Math.max(1, Math.floor(width / tile));
+	const step = width / columns;
+	grid.style.height = `${Math.ceil(state.icons.length / columns) * tile}px`;
+	const first = Math.max(0, Math.floor((scroller.scrollTop - grid.offsetTop) / tile) - 2) * columns;
+	const last = Math.min(state.icons.length, first + (Math.ceil(scroller.clientHeight / tile) + 5) * columns);
+	const hadFocus = grid.contains(document.activeElement);
+	const tabStop = state.focus >= first && state.focus < last ? state.focus : first;
+	const tiles = [];
+	for (let i = first; i < last; i++) {
+		const icon = state.icons[i];
+		const label = state.set ? icon[1] : `${icon[0]}:${icon[1]}`;
+		const button = element("button", { className: "tile", title: label, tabIndex: i === tabStop ? 0 : -1 }, sprite(icon, iconSize));
+		button.dataset.index = i;
+		button.setAttribute("aria-label", label);
+		button.setAttribute("aria-pressed", String(state.picked?.[0] === icon[0] && state.picked?.[1] === icon[1]));
+		button.style.cssText = `left:${(i % columns) * step}px;top:${Math.floor(i / columns) * tile}px;width:${step}px;height:${tile}px`;
+		tiles.push(button);
+	}
+	grid.replaceChildren(...tiles);
+	if (hadFocus) grid.querySelector(`[data-index="${state.focus}"]`)?.focus({ preventScroll: true });
+}
+
+function drawDetail() {
+	const wasNear = scroller.scrollTop;
+	detail.hidden = !state.picked;
+	if (state.picked) {
+		const [prefix, name, cell] = state.picked;
+		const set = byPrefix.get(prefix);
+		const { sheet, x, y } = place(cell);
+		detail.querySelector(".preview").replaceChildren(sprite(state.picked, layout.size));
+		detail.querySelector("h3").textContent = name;
+		$("#where").textContent = set.uploaded.length > 0 ? set.info.name : `${set.info.name}. Not on Roblox yet, so games show a placeholder.`;
+		const lines = [`<svg data-icon="${prefix}:${name}" />`];
+		if (set.uploaded.length > 0) lines.push(`Image = "${set.uploaded[sheet]}", ImageRectOffset = Vector2.new(${x}, ${y}), ImageRectSize = Vector2.new(${layout.size}, ${layout.size})`);
+		$("#snippets").replaceChildren(...lines.map((text) => {
+			const hint = element("span", { className: "muted", textContent: "Copy" });
+			const button = element("button", { className: "snippet" }, element("code", { textContent: text }), hint);
+			button.onclick = async () => {
+				const copied = await navigator.clipboard.writeText(text).then(() => true, () => false);
+				hint.textContent = copied ? "Copied" : "Select and copy it by hand";
+				$("#status").textContent = hint.textContent;
+				setTimeout(() => (hint.textContent = "Copy"), 1500);
+			};
+			return button;
+		}));
+	}
+	scroller.scrollTop = wasNear;
+	drawGrid();
+}
+
+let loading;
+async function load() {
+	loading?.abort();
+	loading = new AbortController();
+	const query = search.value.trim();
+	const url = new URLSearchParams({ ...(state.set && { set: state.set }), ...(query && { q: query }), ...(state.filter === "uploaded" && { show: "uploaded" }) });
+	history.replaceState(null, "", `?${url}`);
+	let result;
+	try {
+		const wanted = new URLSearchParams({ set: state.set, q: query });
+		if (state.filter === "uploaded") wanted.set("uploaded", "1");
+		result = await (await fetch(`/api/icons?${wanted}`, { signal: loading.signal })).json();
+	} catch (error) {
+		if (error.name === "AbortError") return;
+		result = { icons: [], total: 0, failed: true };
+	}
+	state.icons = result.icons;
+	state.focus = 0;
+	scroller.scrollTop = 0;
+	const none = visibleSets().length === 0;
+	const text = result.failed ? "The icon browser stopped. Start it again, then reload this page."
+		: none ? "No sets are on Roblox yet. Choose All to see every packed icon."
+		: !state.set && !query ? "Type a name to search every set."
+		: result.total === 0 ? `No icons match “${query}”.`
+		: result.total > result.icons.length ? `Showing the first ${number.format(result.icons.length)} of ${number.format(result.total)}. Add a word to narrow it down.` : "";
+	$("#message").textContent = text;
+	$("#message").hidden = !text;
+	$("#status").textContent = text || `${number.format(result.total)} icons`;
+	drawGrid();
+}
+
+function choose(prefix) {
+	state.set = prefix;
+	state.picked = undefined;
+	for (const button of document.querySelectorAll("[data-set]")) button.setAttribute("aria-current", String(button.dataset.set === prefix));
+	$("#set-select").value = prefix;
+	drawHeader();
+	drawDetail();
+	load();
+}
+
+let typing;
+search.oninput = () => {
+	clearTimeout(typing);
+	typing = setTimeout(load, 120);
+};
+$("#set-select").onchange = (event) => choose(event.target.value);
+$(".filter").onclick = ({ target }) => {
+	if (!target.dataset.filter) return;
+	state.filter = target.dataset.filter;
+	const shown = visibleSets();
+	const next = !state.set || shown.some((set) => set.prefix === state.set) ? state.set : (shown[0]?.prefix ?? "");
+	drawSets();
+	choose(next);
+};
+grid.onclick = ({ target }) => {
+	const button = target.closest(".tile");
+	if (!button) return;
+	state.focus = Number(button.dataset.index);
+	state.picked = state.icons[state.focus];
+	drawDetail();
+	reveal();
+};
+function reveal() {
+	const top = grid.offsetTop + Math.floor(state.focus / columns) * tile;
+	if (top < scroller.scrollTop) scroller.scrollTop = top - 8;
+	else if (top + tile > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + tile + 8 - scroller.clientHeight;
+	drawGrid();
+}
+grid.onkeydown = (event) => {
+	const move = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns, Home: -Infinity, End: Infinity }[event.key];
+	if (!move) return;
+	event.preventDefault();
+	state.focus = Math.max(0, Math.min(state.icons.length - 1, Number(document.activeElement.dataset.index) + move));
+	reveal();
+};
+function close() {
+	state.picked = undefined;
+	drawDetail();
+	grid.querySelector('[tabindex="0"]')?.focus({ preventScroll: true });
+}
+$("#close").onclick = close;
+addEventListener("keydown", (event) => {
+	if (event.key === "Escape" && state.picked) close();
+	if (event.key === "/" && document.activeElement !== search) {
+		event.preventDefault();
+		search.focus();
+	}
+});
+const setTheme = (dark) => {
+	document.body.classList.toggle("dark", dark);
+	document.body.classList.toggle("light", !dark);
+};
+setTheme((localStorage.theme ?? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")) === "dark");
+$("#theme").onclick = () => {
+	const dark = !document.body.classList.contains("dark");
+	localStorage.theme = dark ? "dark" : "light";
+	setTheme(dark);
+};
+scroller.onscroll = () => requestAnimationFrame(drawGrid);
+new ResizeObserver(drawGrid).observe(scroller);
+
+drawSets();
+drawHeader();
+await load();
+$(`[data-set="${state.set}"]`)?.scrollIntoView({ block: "center" });
+</script>
+</body>
+</html>

@@ -119,13 +119,18 @@ function mountApp(component: unknown, viewportW = 2560, viewportH = 1440) {
 	return { screenGui, sheetCount };
 }
 
-describe("Headless Full-App Integration: Components (50 shadcn components)", () => {
-	test("mounts all 50 shadcn components at 2560x1440 (1.33x auto-scale), passes all layout/GUI invariants with 0 errors, and exports HTML snapshot", () => {
+describe("Headless Full-App Integration: Component gallery", () => {
+	test("mounts the registry gallery at 2560x1440 (1.33x auto-scale), passes all layout/GUI invariants with 0 errors, and exports HTML snapshot", () => {
 		const t0 = performance.now();
 		const { screenGui, sheetCount } = mountApp(ComponentsMod.Components, 2560, 1440);
 		const mountMs = performance.now() - t0;
 
 		expect(sheetCount).toBeGreaterThanOrEqual(50);
+		const gallery = findAllText(screenGui);
+		for (const name of ["sidebar", "resizable", "marker", "questionnaire", "context-menu", "bubble",
+			"attachment", "code-block", "chart", "command", "carousel"]) {
+			expect(gallery).toContain(`hula add ${name}`);
+		}
 
 		// Verify 1440p auto-scale -> 1.33x UIScale
 		const scales = collectInstances(screenGui, (n): n is UIScale => n instanceof UIScale);
@@ -136,7 +141,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 		const report = auditRobloxTree(screenGui);
 
 		console.log(
-			`[Components 50-component mount] sheets=${sheetCount} mount+solve=${mountMs.toFixed(1)}ms ` +
+			`[Components gallery mount] sheets=${sheetCount} mount+solve=${mountMs.toFixed(1)}ms ` +
 				`guiObjects=${report.totalGuiObjects} visible=${report.visibleGuiObjects} canvasGroups=${report.canvasGroups} ` +
 				`errors=${report.errors.length} warnings=${report.warnings.length}`,
 		);
@@ -149,7 +154,7 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 		exportSnapshotHtml(
 			screenGui as unknown as SnapshotInstance,
 			snapshotPath,
-			"Hula — All 50 shadcn Components (2560x1440, 1.33x)",
+			"Hula component gallery (2560x1440, 1.33x)",
 		);
 		expect(fs.existsSync(snapshotPath)).toBe(true);
 
@@ -483,6 +488,12 @@ describe("Headless Full-App Integration: Components (50 shadcn components)", () 
 		act(() => {
 			backdrop!.Activated.Fire();
 		});
+		// It fades out first, and lets the pointer through while it does.
+		expect((backdrop as unknown as { Modal?: boolean }).Modal).toBe(false);
+		act(() => {
+			advanceTasks(0.5);
+		});
+		expect(collectInstances(screenGui, (n): n is TextButton => n instanceof TextButton && n.Name === "backdrop")).toHaveLength(0);
 
 		// 3. Top/Bottom Sheet must NOT use CanvasGroup (avoids 1024px VRAM blur)
 		const topSheetBtn = findButtonByText(screenGui, "Top");

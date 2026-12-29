@@ -2,6 +2,37 @@
 
 Hula renders TSX and CSS as native Roblox UI. Read `hula.json`, `package.json` and `default.project.json` first. Edit source under `src/`. The compiler regenerates `out/` and `include/`. Check the [supported HTML and CSS](https://github.com/krno-net/Hula/blob/main/docs/WEB_PARITY_SPEC.md) before relying on browser behavior.
 
+## See your work while you build
+
+The lab runs this project’s TSX and CSS in a Roblox emulator. It shows pictures, takes clicks and keys, films animations and reviews the result. It needs no Studio, no dev server and no permission from Studio. It requires Hula v0.6.0 or newer.
+
+1. **Read first.** Run `bun run hula lab guide design`, then the `pixels`, `motion` and `css` guides. They are short and hold the rules that make a Roblox interface look finished.
+2. **Build one screen**, then look at it. Open the PNG each command prints.
+3. **Use it.** Click, type and scroll as a player would. Check empty, loading, error and long text states.
+4. **Film every animation.** Look at the frames and read the measured timing.
+5. **Review it** at phone, tablet and desktop size. Fix the findings, then judge the picture yourself. A clean report is the floor, not the goal.
+
+```sh
+bun run hula lab open
+bun run hula lab act --do "click #buy; type 12; key Return"
+bun run hula lab look --target "#buy" --zoom 6
+bun run hula lab film --do "click #buy" --ms 600
+bun run hula lab inspect --target "#shop"
+bun run hula lab check --sizes mobile,tablet,desktop
+```
+
+| Need | Option |
+| --- | --- |
+| Another component or fixture | `--entry screens/Shop`, `--preview Empty` |
+| The real client, with `main.client.tsx` | `--entry app` |
+| Another size, theme or UI scale | `--size 844x390`, `--theme light`, `--scale auto` |
+| Reduce Motion | `--reduced-motion` |
+| The entry animation | `lab film --do remount` |
+
+Each command starts from the first state, so put every step in one `--do`. MCP clients keep one preview open between calls. Start `bun run hula agent mcp` in this folder and use the `lab_` tools with the same names. Edits show up on the next call.
+
+The lab draws text with a browser and does not run a game, so check letter shapes, performance and gameplay in Studio.
+
 ## Hot reload in Studio
 
 Check the CLI version with `bun run hula --version`. The v0.2.1 release has preview and cursors only. Use v0.4.0 or newer for drag, key, text and UI reloads. Use v0.5.0 or newer for DevTools and session commands. Rebuild and replace the Studio plugin after upgrading. See the [upgrade instructions](https://github.com/krno-net/Hula/blob/main/docs/AGENT_UPDATE.md#give-your-agent-the-project-guide) for earlier releases.
@@ -27,6 +58,8 @@ Click inside the dock before trying a shortcut. Use Hula’s input helpers and i
 Check the [Play reload limitations](https://github.com/krno-net/Hula/blob/main/docs/STUDIO_PREVIEW.md#reload-during-play) before enabling `studioPreview.play`. The development harness replaces normal client startup with the named App for a trusted test session. Leave it off for gameplay checks.
 
 ## Verify UI changes
+
+Start with the lab above. Use Studio for the last look when a person has it open.
 
 For [typography](https://github.com/krno-net/Hula/blob/main/docs/TYPOGRAPHY.md), check the heading order, text size and line height. Test a long name on a narrow screen. If a label truncates, confirm the player can reveal its full value.
 

@@ -187,6 +187,8 @@ export const Enum = {
 		"KeypadMinus",
 		"LeftControl",
 		"RightControl",
+		"LeftMeta",
+		"RightMeta",
 		"LeftShift",
 		"RightShift",
 		"LeftAlt",
@@ -241,6 +243,18 @@ export const Enum = {
 	] as const),
 };
 
+// Roblox compares these values by content. Sharing one object per content gives === the same meaning here.
+const shared = new Map<string, object>();
+
+function share<T extends object>(key: string, made: T): T {
+	const known = shared.get(key) as T | undefined;
+	if (known) return known;
+	// shortcut: a full table starts over, so a value from before is no longer === to a new one. Raise it if that shows.
+	if (shared.size >= 100_000) shared.clear();
+	shared.set(key, made);
+	return made;
+}
+
 export class Color3 {
 	readonly R: number;
 	readonly G: number;
@@ -249,6 +263,7 @@ export class Color3 {
 		this.R = r;
 		this.G = gVal;
 		this.B = b;
+		return share(`c${r},${gVal},${b}`, this);
 	}
 	static fromRGB(r: number, gVal: number, b: number) {
 		return new Color3(r / 255, gVal / 255, b / 255);
@@ -300,6 +315,7 @@ export class Vector2 {
 	constructor(x = 0, y = 0) {
 		this.X = x;
 		this.Y = y;
+		return share(`v${x},${y}`, this);
 	}
 	get Magnitude() {
 		return Math.hypot(this.X, this.Y);
@@ -378,12 +394,21 @@ export class Vector3 {
 	}
 }
 
+// Off by default: layout tests compare the exact offsets Hula asks for.
+let wholeOffsets = false;
+
+/** Drop fractions from UDim offsets, as Roblox does. */
+export function setWholeOffsets(value: boolean): void {
+	wholeOffsets = value;
+}
+
 export class UDim {
 	readonly Scale: number;
 	readonly Offset: number;
 	constructor(scale = 0, offset = 0) {
 		this.Scale = scale;
-		this.Offset = offset;
+		this.Offset = wholeOffsets ? Math.trunc(offset) : offset;
+		return share(`d${this.Scale},${this.Offset}`, this);
 	}
 }
 
@@ -405,12 +430,19 @@ export class UDim2 {
 		}
 		this.Width = this.X;
 		this.Height = this.Y;
+		return share(`u${this.X.Scale},${this.X.Offset},${this.Y.Scale},${this.Y.Offset}`, this);
 	}
 	static fromOffset(x: number, y: number) {
 		return new UDim2(0, x, 0, y);
 	}
 	static fromScale(x: number, y: number) {
 		return new UDim2(x, 0, y, 0);
+	}
+	add(o: UDim2) {
+		return new UDim2(this.X.Scale + o.X.Scale, this.X.Offset + o.X.Offset, this.Y.Scale + o.Y.Scale, this.Y.Offset + o.Y.Offset);
+	}
+	sub(o: UDim2) {
+		return new UDim2(this.X.Scale - o.X.Scale, this.X.Offset - o.X.Offset, this.Y.Scale - o.Y.Scale, this.Y.Offset - o.Y.Offset);
 	}
 	Lerp(goal: UDim2, alpha: number) {
 		return new UDim2(

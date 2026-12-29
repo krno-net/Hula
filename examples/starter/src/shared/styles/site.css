@@ -108,3 +108,67 @@
   .stress-metrics { grid-template-columns: repeat(2, 1fr); }
   .stress-cards-grid { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Shared gallery examples and Studio fixtures. */
+.library-stage { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 1rem; background-color: var(--background); color: var(--foreground); }
+.library-example { width: 100%; max-width: 32rem; }
+/* The sidebar is its own preview frame. Keep 32px rows on the rail and in the drawer. */
+.sb-provider.library-sidebar {
+  width: 100%; height: 25rem; --sidebar-width: 16rem; --sidebar-width-mobile: 16rem;
+  background-color: var(--sidebar-border); border-radius: var(--radius-xl); padding: 1px; overflow: hidden;
+}
+.library-sidebar .sb-layout { border-radius: var(--radius-xl); }
+.library-sidebar .sb-panel { border-radius: 0; }
+.library-sidebar .sb-header, .library-sidebar .sb-footer { padding: 0.5rem; border: none; }
+.library-sidebar .sb-group { gap: 0; }
+.library-sidebar .sb-label { display: flex; align-items: center; height: 2rem; padding: 0 0.5rem; }
+.library-sidebar .sb-menu, .library-sidebar .sb-sub { gap: 0; }
+.workspace-section { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
+.workspace-section > .sb-button { flex: none; width: 100%; }
+.workspace-section .sb-sub { margin-left: 1rem; padding-left: 0; gap: 0.125rem; }
+.workspace-section .sb-sub .sb-button { height: 1.875rem; min-height: 1.875rem; padding-left: 1.125rem; }
+.workspace-picker, .workspace-action, .workspace-user {
+  display: flex; align-items: center; justify-content: flex-start; width: 100%; gap: 0.5rem;
+  height: 3rem; padding: 0 0.5rem; border: none; border-radius: var(--radius-md);
+  font-size: 0.875rem; font-weight: 400; text-align: left;
+  background-color: transparent; color: var(--sidebar-foreground);
+}
+.workspace-logo {
+  display: flex; align-items: center; justify-content: center; width: 2rem; height: 2rem;
+  border-radius: var(--radius); background-color: var(--chart-4);
+}
+.sb-compact .workspace-picker { justify-content: center; padding: 0; }
+.workspace-identity { display: flex; flex-direction: column; flex: 1; width: 1px; height: 2rem; justify-content: center; }
+.workspace-name, .workspace-detail { height: 1rem; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.workspace-name { font-weight: 500; }
+.workspace-detail { font-size: 0.75rem; }
+.sb-button .workspace-name { flex: 1; width: 1px; font-weight: 400; }
+.workspace-toolbar { display: flex; align-items: center; gap: 0.5rem; height: 4rem; padding: 0 0.625rem; }
+.library-inset .sb-trigger { width: 2rem; height: 2rem; }
+.workspace-page { font-size: 0.875rem; font-weight: 500; }
+/* Fixed menus share the overlay with the mobile drawer and must sit above it. */
+.workspace-popup {
+  position: fixed; z-index: 20; margin: 0; width: 14rem; padding: 0.25rem; background-color: var(--sidebar);
+  color: var(--popover-foreground); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.workspace-popup.profile { position-area: right bottom; margin-left: 0.25rem; }
+.workspace-popup.beside { position-area: right top; margin-left: 0.25rem; }
+.workspace-popup.above, .workspace-popup.below { width: 15rem; }
+.workspace-popup.above { position-area: top left; }
+.workspace-popup.below { position-area: bottom left; }
+.workspace-popup .workspace-user { height: 2.875rem; color: var(--muted-foreground); }
+.workspace-line { height: 1px; width: 100%; margin: 0.25rem 0; background-color: var(--border); }
+.workspace-action { height: 1.75rem; color: var(--popover-foreground); }
+#sb-demo-teams .workspace-action { height: 2.5rem; }
+.workspace-picker:focus, .workspace-action:focus { outline: 2px solid var(--ring); }
+@media (hover: hover) {
+  .workspace-picker:hover, .workspace-action:hover { background-color: var(--sidebar-accent); }
+}
+
+.library-carousel { width: 72%; max-width: 22rem; }
+.library-slide { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; padding: 1rem; min-height: 11rem; background-color: var(--card); color: var(--card-foreground); border-radius: var(--radius); text-align: center; }
+.library-slide h3, .library-slide p, .library-slide span { width: 100%; margin: 0; white-space: normal; }
+.library-slide h3 { font-size: 1.25rem; font-weight: 600; }
+.library-slide svg { width: 1.5rem; height: 1.5rem; }
+.library-reaction { padding: 0.25rem 0.5rem; font-size: 0.8125rem; border-radius: var(--radius); background-color: var(--secondary); color: var(--secondary-foreground); }
+.library-reaction[aria-pressed="true"] { background-color: var(--primary); color: var(--primary-foreground); }

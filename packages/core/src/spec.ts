@@ -1,6 +1,7 @@
 // Machine-readable Web-Parity Spec for browser live previews and codegen tools.
 // Lists the exact HTML tags, CSS properties/units/selectors, interactive attributes, and built-in icons supported by @hula/core.
 import { DEFAULT_ICON_NAMES } from "./html/icons";
+import { FONT_NAMES } from "./layout/fonts";
 import { HTML_TAGS } from "./html/ua";
 
 export const HULA_WEB_PARITY_SPEC = {
@@ -92,6 +93,7 @@ export const HULA_WEB_PARITY_SPEC = {
 		"outline-color",
 		"outline-offset",
 		"box-shadow",
+		"text-shadow",
 		"font",
 		"font-family",
 		"font-size",
@@ -118,12 +120,14 @@ export const HULA_WEB_PARITY_SPEC = {
 		"transition-duration",
 		"transition-timing-function",
 		"transition-delay",
+		"transition-behavior",
 		"animation",
 		"animation-name",
 		"animation-duration",
 		"animation-delay",
 		"animation-iteration-count",
 		"animation-direction",
+		"animation-fill-mode",
 		"animation-timing-function",
 		"position-area",
 		"content",
@@ -138,8 +142,14 @@ export const HULA_WEB_PARITY_SPEC = {
 		":active",
 		":focus",
 		":focus-visible",
+		":focus-within",
 		":disabled",
+		":enabled",
 		":checked",
+		":indeterminate",
+		":placeholder-shown",
+		":read-only",
+		":read-write",
 		":open",
 		":popover-open",
 		":invalid",
@@ -147,6 +157,10 @@ export const HULA_WEB_PARITY_SPEC = {
 		":empty",
 		":first-child",
 		":last-child",
+		":nth-child()",
+		":nth-last-child()",
+		":only-child",
+		":root",
 		":not()",
 		":is()",
 		":where()",
@@ -190,4 +204,6 @@ export const HULA_WEB_PARITY_SPEC = {
 		"role",
 	],
 	icons: DEFAULT_ICON_NAMES,
+	/** Roblox families that font-family accepts by name. */
+	fonts: FONT_NAMES,
 } as const;

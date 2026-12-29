@@ -131,6 +131,12 @@ const LOGICAL_PROPS: Record<string, string> = {
 function setProp(props: Map<string, string>, rawProp: string, value: string) {
 	const prop = (LOGICAL_PROPS[rawProp] as string | undefined) ?? rawProp;
 	switch (prop) {
+		case "animation":
+		case "transition":
+			for (const part of ["property", "name", "duration", "timing-function", "delay", "iteration-count", "direction", "fill-mode"])
+				props.delete(`${prop}-${part}`);
+			props.set(prop, value);
+			return;
 		case "padding":
 		case "margin":
 		case "inset": {
@@ -305,6 +311,14 @@ function resolveFontSize(value: string | undefined, parentPx: number): number {
 	return len !== undefined ? len.px + len.pct * parentPx : parentPx;
 }
 
+/** Whether a set of tags, ids and classes names this element. */
+function hasKeyOf(keys: ReadonlySet<string>, el: El): boolean {
+	if (keys.has("*") || keys.has(el.tag)) return true;
+	if (el.id !== undefined && keys.has("#" + el.id)) return true;
+	for (const cls of el.classes) if (keys.has("." + cls)) return true;
+	return false;
+}
+
 export class StyleEngine {
 	inspectRules = false;
 	private readonly buckets = new Map<string, Entry[]>();
@@ -314,6 +328,10 @@ export class StyleEngine {
 	private readonly pseudoKeys = new Set<string>();
 	/** Bucket keys with a rule for ::placeholder, so TextBoxes skip computing it when unused. */
 	private readonly placeholderKeys = new Set<string>();
+	/** Subjects of the rules that move something, in any state. */
+	private readonly movingKeys = new Set<string>();
+	/** Subjects of the rules that could move a relative box with top, right, bottom or left. */
+	private readonly offsetKeys = new Set<string>();
 	private readonly inlineCache = new Map<string, Decl[]>();
 	private inlineCacheSize = 0;
 	/** True once any sheet has an @starting-style rule. */
@@ -328,8 +346,8 @@ export class StyleEngine {
 	private readonly state: ParseState;
 
 	/** Sheets are applied in the order given; the user agent sheet sits below all of them. */
-	constructor(userAgent: string, sheets: string[], viewport: Vector2) {
-		this.state = { layers: new Map(), order: 0, media: (q) => evaluateMedia(q, viewport), keyframes: new Map() };
+	constructor(userAgent: string, sheets: string[], viewport: Vector2, reducedMotion = false) {
+		this.state = { layers: new Map(), order: 0, media: (q) => evaluateMedia(q, viewport, reducedMotion), keyframes: new Map() };
 		this.load(userAgent, 0);
 		for (const sheet of sheets) this.load(sheet, 1);
 	}
@@ -361,6 +379,10 @@ export class StyleEngine {
 				if (pe === "before" || pe === "after") this.pseudoKeys.add(key);
 				else if (pe === "placeholder") this.placeholderKeys.add(key);
 				if (rule.starting) this.hasStartingStyles = true;
+				if (pe === undefined && rule.decls.some((d) => d.prop === "translate" || (d.prop === "transform" && d.value.find("translate", 1, true)[0] !== undefined)))
+					this.movingKeys.add(key);
+				const placed = rule.decls.find((d) => d.prop === "position")?.value;
+				if (pe === undefined && key !== "*" && (placed === undefined || placed === "relative") && rule.decls.some((d) => SIDES.includes(d.prop))) this.offsetKeys.add(key);
 				stateTargets(selector, (pseudo, stateKey) => {
 					let keys = this.stateKeys.get(pseudo);
 					if (keys === undefined) {
@@ -375,27 +397,24 @@ export class StyleEngine {
 
 	/** Whether any rule could give this element a ::before or ::after box. */
 	mayHavePseudo(el: El): boolean {
-		if (this.pseudoKeys.has("*") || this.pseudoKeys.has(el.tag)) return true;
-		if (el.id !== undefined && this.pseudoKeys.has("#" + el.id)) return true;
-		for (const cls of el.classes) if (this.pseudoKeys.has("." + cls)) return true;
-		return false;
+		return hasKeyOf(this.pseudoKeys, el);
 	}
 
 	/** Whether any rule styles this element's ::placeholder. */
 	mayHavePlaceholder(el: El): boolean {
-		if (this.placeholderKeys.has("*") || this.placeholderKeys.has(el.tag)) return true;
-		if (el.id !== undefined && this.placeholderKeys.has("#" + el.id)) return true;
-		for (const cls of el.classes) if (this.placeholderKeys.has("." + cls)) return true;
-		return false;
+		return hasKeyOf(this.placeholderKeys, el);
+	}
+
+	/** Whether a rule could move this element now, or after a state, class or attribute change. */
+	mayMove(el: El, relative: boolean): boolean {
+		return hasKeyOf(this.movingKeys, el) || (relative && hasKeyOf(this.offsetKeys, el));
 	}
 
 	/** Whether any rule could react to this element's :hover, :active or focus ("hover" | "active" | "focus"). */
 	tracksState(el: El, state: string): boolean {
 		const keys = this.stateKeys.get(state);
 		if (keys === undefined) return false;
-		if (keys.has("*") || keys.has(el.tag)) return true;
-		if (el.id !== undefined && keys.has("#" + el.id)) return true;
-		for (const cls of el.classes) if (keys.has("." + cls)) return true;
+		if (hasKeyOf(keys, el)) return true;
 		for (const [name] of el.attrs) if (keys.has("[" + name + "]")) return true;
 		return false;
 	}

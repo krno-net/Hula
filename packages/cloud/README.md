@@ -8,7 +8,7 @@ Run these commands from the **repository root**. Use Bun and build the workspace
 
 ### Start the server
 
-Supply `HULA_CLOUD_TOKEN` through your environment. Keep credentials out of source files and command history.
+Supply `HULA_CLOUD_TOKEN` or `HULA_CLOUD_TOKEN_FILE` through your environment. Choose only one. Keep credentials out of source files and command history.
 
 ```sh
 bun run cloud
@@ -18,7 +18,7 @@ The default address is `http://127.0.0.1:4180`. For an isolated, unauthenticated
 
 ### Connect MCP
 
-Configure the client to run `bun run cloud:mcp` from the same directory. The [stdio bridge](src/mcp.ts) reads `HULA_CLOUD_TOKEN` directly. Set `HULA_CLOUD_URL` when the server address differs from the default.
+Configure the client to run `bun run cloud:mcp` from the same directory. The [stdio bridge](src/mcp.ts) reads `HULA_CLOUD_TOKEN` directly. If the server reads a file, supply the matching token to the bridge through its environment. Set `HULA_CLOUD_URL` when the server address differs from the default.
 
 ### Run the tests
 
@@ -30,11 +30,13 @@ bun test ./packages/cloud/cloud.test.ts --timeout 20000
 
 ### Authentication and origins
 
-- The server requires a token by default. Programmatic callers can supply `opts.authToken`.
+- The server requires a token by default. A token file must be a regular file no larger than 4 KiB. Programmatic callers can supply `opts.authToken`.
 - Only use `--insecure-local`, `HULA_CLOUD_INSECURE_LOCAL=1` or `opts.insecureLocal` for isolated loopback use.
 - CORS allows `localhost`, `127.0.0.1`, `[::1]` and origins listed in `HULA_CLOUD_ALLOWED_ORIGINS` or `opts.allowedOrigins`.
 
-### Public assets
+### Reverse proxy
+
+For a trusted local reverse proxy, `HULA_CLOUD_PUBLIC_URL` sets the exact HTTPS origin used in loader links. This requires authentication, a loopback listener, a matching `Host` and a final `X-Forwarded-Proto` value of `https`. Browser origins must be explicitly allowed.
 
 > [!WARNING]
 > CDN routes remain public. Anyone who can reach those routes can read the exposed assets. Use a separate data directory for projects intended for sharing.

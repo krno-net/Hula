@@ -7,9 +7,10 @@ These modules translate [computed CSS](../css/README.md) into Roblox GUI values.
 | File | Responsibility |
 |---|---|
 | [layout.ts](layout.ts) | Native text, sizing, flex, grid, placement and paint |
+| [fonts.ts](fonts.ts) | Roblox font families by CSS name |
 | [transform.ts](transform.ts) | Combine transform functions with individual translate, scale and rotate properties |
 | [corners.ts](corners.ts) | Resolve per-corner radii and the shared radius used for clipping |
-| [grid.ts](grid.ts) | Expand bounded repeat lists, extract fractional weights from minmax and identify equal tracks |
+| [grid.ts](grid.ts) | Expand bounded repeat lists, read fixed lengths, extract fractional weights from minmax and identify equal tracks |
 
 ## Trace a text style
 

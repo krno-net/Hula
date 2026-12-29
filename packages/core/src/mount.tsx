@@ -106,6 +106,7 @@ export function mount(element: React.Element | (() => React.Element), options: M
 		return (
 			<HulaProvider
 				styles={options.styles}
+				previewSources={options.previewSources}
 				css={css}
 				className={className}
 				font={options.font}

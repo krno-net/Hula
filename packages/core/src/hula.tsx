@@ -1,6 +1,8 @@
 // The JSX entry point. Projects set "jsxFactory": "Hula.createElement", so every tag goes through here:
 // HTML tags become Hula elements, everything else (Roblox classes, components) goes straight to React.
 import React, { useContext, useEffect, useMemo, useRef, useState } from "@rbxts/react";
+import { GuiService } from "@rbxts/services";
+import { cn } from "./cn";
 import type { El } from "./css/selector";
 import { getFocusedTextBox, isCtrlDown, onInputBegan, onInputChanged } from "./input";
 import { OverlayContext } from "./html/controls";
@@ -39,6 +41,28 @@ export namespace Hula {
 
 	export const Fragment = React.Fragment;
 
+	export type SlotRenderer = "button" | "a" | React.ReactElement<HtmlProps> | ((props: HtmlProps) => React.Element);
+
+	export function slotElement(render: SlotRenderer | undefined) {
+		return !typeIs(render, "function") && typeIs(render, "table") ? render : undefined;
+	}
+
+	/** Replace a registry slot's HTML tag while keeping its classes, children and interaction props. */
+	export function renderSlot(fallback: "div" | "button", render: SlotRenderer | undefined, props: HtmlProps): React.Element {
+		const target = slotElement(render);
+		const base = target?.props;
+		const merged = {
+			...base,
+			...props,
+			render: undefined,
+			className: cn(base?.className, props.className),
+			children: props.children ?? base?.children,
+		};
+		if (typeIs(render, "function")) return render(merged);
+		const tag = target?.type ?? (typeIs(render, "string") ? render : fallback);
+		return createElement(tag, merged);
+	}
+
 	// JSX types: everything React allows, plus HTML tags.
 	export namespace JSX {
 		export type ElementType = React.JSX.ElementType;
@@ -47,7 +71,9 @@ export namespace Hula {
 		export type ElementAttributesProperty = React.JSX.ElementAttributesProperty;
 		export type ElementChildrenAttribute = React.JSX.ElementChildrenAttribute;
 		export type LibraryManagedAttributes<C, P> = React.JSX.LibraryManagedAttributes<C, P>;
-		export type IntrinsicAttributes = React.JSX.IntrinsicAttributes;
+		// Keep each component's own children contract. Hula slots can accept plain text,
+		// which @rbxts/react excludes from the shared JSX attributes for native instances.
+		export type IntrinsicAttributes = Omit<React.JSX.IntrinsicAttributes, "children"> & { children?: HtmlNode };
 		export type IntrinsicClassAttributes<T> = React.JSX.IntrinsicClassAttributes<T>;
 		// HTML wins where a tag shares a name with a Roblox class (<dialog> vs Roblox's Dialog).
 		export type IntrinsicElements = {
@@ -239,6 +265,15 @@ export function HulaProvider({
 		};
 	}, [styles, revision]);
 
+	// Roblox's Reduce Motion setting answers the prefers-reduced-motion media query.
+	const [reducedMotion, setReducedMotion] = useState(GuiService.ReducedMotionEnabled);
+	useEffect(() => {
+		const connection = GuiService.GetPropertyChangedSignal("ReducedMotionEnabled").Connect(() =>
+			setReducedMotion(GuiService.ReducedMotionEnabled),
+		);
+		return () => connection.Disconnect();
+	}, []);
+
 	const docRef = useRef<DocumentRegistry>();
 	const cssRevRef = useRef(0);
 	const engineVersion = useMemo(() => {
@@ -254,12 +289,13 @@ export function HulaProvider({
 				icons,
 				experimentalBackdropBlur ?? false,
 				randomizeNames === true,
+				reducedMotion,
 			);
 		} else {
-			docRef.current.rebuild(USER_AGENT_CSS, sheets, viewport, resolvedScale, font, icons);
+			docRef.current.rebuild(USER_AGENT_CSS, sheets, viewport, resolvedScale, font, icons, reducedMotion);
 		}
 		return `${revision}|${cssRevRef.current}|${viewport.X}x${viewport.Y}`;
-	}, [styles, css, font, icons, revision, viewport]);
+	}, [styles, css, font, icons, revision, viewport, reducedMotion]);
 	const doc = docRef.current!;
 	doc.engine.inspectRules = previewSources !== undefined;
 	doc.previewSources = previewSources;

@@ -1,5 +1,5 @@
 // Serve an isolated Rojo project. The shipping project file is never edited.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { signalPath, signals } from "../../dev/session-files.mjs";
@@ -94,6 +94,14 @@ export function openPreview(cwd, options, diagnosticsEnabled = true) {
 		let overlay;
 		if (options.play) {
 			overlay = playTree(tree, cwd, reload);
+			// Rojo applies CSS sync rules only below the serving project. Keep the
+			// live shared files reachable there without putting a project in compiler output.
+			const shared = overlay.ReplicatedStorage.TS;
+			if (shared.$path === resolve(cwd, "out/shared")) {
+				const link = join(temp, "shared-output");
+				symlinkSync(shared.$path, link, "junction");
+				shared.$path = link;
+			}
 			overlay[service] = { $className: service, HulaPreview: marker };
 		} else {
 			marker.Live = reload.live;

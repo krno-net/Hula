@@ -365,21 +365,20 @@ function applyHostProps(
 	}
 }
 
-function propagateContextChange(fiber: Fiber, ctx: ReactContext<any>): void {
+function propagateContextChange(fiber: Fiber, ctx: ReactContext<any>): boolean {
+	let affected = false;
 	for (const child of fiber.children) {
 		// Stop descending if a nested provider shadows the same context
 		if (child.tag === "provider" && child.type._context === ctx) continue;
-		if (child.contextDeps && child.contextDeps.has(ctx)) {
+		if (child.contextDeps?.has(ctx)) {
 			child.contextDirty = true;
-			let p = child.parent;
-			while (p && p !== fiber) {
-				p.hasDirtyDescendant = true;
-				p = p.parent;
-			}
-			fiber.hasDirtyDescendant = true;
+			affected = true;
 		}
-		propagateContextChange(child, ctx);
+		if (propagateContextChange(child, ctx)) affected = true;
 	}
+	// A memoized ancestor must still visit consumers below intermediate wrappers.
+	if (affected) fiber.hasDirtyDescendant = true;
+	return affected;
 }
 
 function reparentDirectHostChildren(fiber: Fiber, newParentHost: HostInstance): void {
@@ -503,8 +502,7 @@ function mountFiber(
 
 	if (spec.tag === "function" || spec.tag === "memo") {
 		const fn = spec.tag === "memo" ? (spec.type as MemoComponent).type : spec.type;
-		const rendered = invokeComponent(fiber, fn, spec.props);
-		reconcileChildren(fiber, normalizeChildList(rendered), parentHost);
+		renderComponent(fiber, fn, spec.props, parentHost);
 		return fiber;
 	}
 
@@ -535,13 +533,18 @@ function invokeComponent(fiber: Fiber, fn: (props: any) => any, props: Record<st
 		currentHookIndex = prevIndex;
 	}
 
+	return result;
+}
+
+/** Children queue their effects first, as in React. A parent can rely on what they registered. */
+function renderComponent(fiber: Fiber, fn: (props: any) => any, props: Record<string, any>, parentHost: HostInstance): void {
+	reconcileChildren(fiber, normalizeChildList(invokeComponent(fiber, fn, props)), parentHost);
 	for (const hook of fiber.hooks) {
 		if (hook.kind === "effect" && hook.hasEffect) {
 			hook.hasEffect = false;
 			fiber.root.pendingEffects.push({ fiber, hook });
 		}
 	}
-	return result;
 }
 
 function updateFiber(
@@ -622,8 +625,7 @@ function updateFiber(
 			return;
 		}
 		fiber.hasDirtyDescendant = false;
-		const rendered = invokeComponent(fiber, memoComp.type, spec.props);
-		reconcileChildren(fiber, normalizeChildList(rendered), parentHost);
+		renderComponent(fiber, memoComp.type, spec.props, parentHost);
 		return;
 	}
 
@@ -631,8 +633,7 @@ function updateFiber(
 		fiber.props = spec.props;
 		fiber.ref = spec.ref;
 		fiber.hasDirtyDescendant = false;
-		const rendered = invokeComponent(fiber, fiber.type, spec.props);
-		reconcileChildren(fiber, normalizeChildList(rendered), parentHost);
+		renderComponent(fiber, fiber.type, spec.props, parentHost);
 	}
 }
 
@@ -649,8 +650,7 @@ function traverseDirtySubtree(fiber: Fiber, parentHost: HostInstance): void {
 			if (child.tag === "function" || child.tag === "memo") {
 				const fn = child.tag === "memo" ? (child.type as MemoComponent).type : child.type;
 				child.hasDirtyDescendant = false;
-				const rendered = invokeComponent(child, fn, child.props);
-				reconcileChildren(child, normalizeChildList(rendered), childHost);
+				renderComponent(child, fn, child.props, childHost);
 			} else {
 				child.dirty = false;
 				child.contextDirty = false;

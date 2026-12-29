@@ -18,6 +18,11 @@
     dialog.command[open]::backdrop { background: oklch(0 0 0 / 0); }
   }
 
+  .command-content.command {
+    width: 100%; overflow: hidden; border-radius: var(--radius-md);
+    background: var(--popover); color: var(--popover-foreground);
+  }
+
   .command-input-wrapper {
     display: flex; align-items: center; gap: 0.5rem;
     padding: 0.75rem 1rem; border-bottom: 1px solid var(--border);
@@ -25,8 +30,9 @@
   }
 
   .command-input {
-    flex: 1; border: none; background: transparent;
+    width: 100%; border: none; background: transparent;
     font-size: 0.875rem; color: var(--foreground); outline: none; font-family: inherit;
+    &:focus-visible { outline: 2px solid var(--ring); }
     &::placeholder { color: var(--muted-foreground); }
   }
 
@@ -38,15 +44,15 @@
     display: flex; align-items: center; gap: 0.5rem; width: 100%;
     padding: 0.5rem 0.5rem; border: none; border-radius: var(--radius-md);
     background: transparent; color: var(--foreground); font-size: 0.8125rem;
-    font-family: inherit; text-align: left; cursor: pointer; outline: none;
-    &:hover, &[data-highlighted] { background-color: var(--accent); }
+    font-family: inherit; text-align: left; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; outline: none;
+    &:hover, &[data-highlighted] { background-color: var(--accent); color: var(--accent-foreground); }
     &:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
     &[aria-disabled="true"] { pointer-events: none; opacity: 0.5; }
     & svg { width: 1rem; height: 1rem; color: var(--muted-foreground); flex-shrink: 0; }
   }
 
   .command-separator { height: 1px; background-color: var(--border); margin: 0.25rem -0.25rem; }
-  .command-shortcut { margin-inline-start: auto; font-size: 0.6875rem; color: var(--muted-foreground); font-family: var(--font-mono); }
+  .command-shortcut { margin-left: auto; flex-shrink: 0; font-size: 0.6875rem; color: var(--muted-foreground); font-family: var(--font-mono); }
   .command-empty { padding: 1.5rem; text-align: center; font-size: 0.875rem; color: var(--muted-foreground); }
 
   /* -- Accessibility ------------------------------------------ */

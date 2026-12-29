@@ -68,6 +68,37 @@ afterAll(() => {
 });
 
 describe("@hula/cloud end-to-end (API + CDN + Hot-Reload Loader + MCP)", () => {
+	test("a public HTTPS proxy requires auth and provides the only origin for loader links", async () => {
+		const previousOrigin = process.env.HULA_CLOUD_PUBLIC_URL;
+		const opts = { port: 0, dataDir: tmpData, authToken: TEST_TOKEN };
+		try {
+			process.env.HULA_CLOUD_PUBLIC_URL = "http://localhost";
+			expect(() => startCloudServer(opts)).toThrow("ERR_INVALID_PUBLIC_ORIGIN");
+			const origin = "https://cloud.example.com";
+			process.env.HULA_CLOUD_PUBLIC_URL = origin;
+			expect(() => startCloudServer({ ...opts, insecureLocal: true })).toThrow("ERR_INVALID_PUBLIC_ORIGIN");
+			const proxy = startCloudServer(opts);
+			try {
+				const upstream = `http://127.0.0.1:${proxy.server.port}`;
+				const headers = { host: "cloud.example.com", "x-forwarded-proto": "https" };
+				const get = (route: string, values: Record<string, string> = headers) =>
+					fetch(upstream + route, { headers: values, signal: AbortSignal.timeout(2000) });
+				expect(proxy.url).toBe(origin);
+				expect((await get("/health", {})).status).toBe(403);
+				expect((await get("/health", { ...headers, origin: "http://localhost:3000" })).status).toBe(403);
+				expect((await get("/api/projects")).status).toBe(401);
+				const loader = await (await get("/loader.luau?id=sample")).text();
+				expect(loader).toContain(`local BASE_URL = "${origin}"`);
+				expect(loader).not.toContain("127.0.0.1");
+			} finally {
+				proxy.stop();
+			}
+		} finally {
+			if (previousOrigin === undefined) delete process.env.HULA_CLOUD_PUBLIC_URL;
+			else process.env.HULA_CLOUD_PUBLIC_URL = previousOrigin;
+		}
+	});
+
 	test("fails closed on startup without authToken or explicit insecureLocal", () => {
 		const prevToken = process.env.HULA_CLOUD_TOKEN;
 		const prevInsecure = process.env.HULA_CLOUD_INSECURE_LOCAL;
@@ -313,6 +344,42 @@ describe("@hula/cloud end-to-end (API + CDN + Hot-Reload Loader + MCP)", () => {
 			);
 		} finally {
 			mcp.close();
+		}
+	});
+
+	test("supports HULA_CLOUD_TOKEN_FILE and fails closed on dual-set or invalid files", async () => {
+		const prevToken = process.env.HULA_CLOUD_TOKEN;
+		const prevFile = process.env.HULA_CLOUD_TOKEN_FILE;
+		const tokenDir = fs.mkdtempSync(path.join(os.tmpdir(), "hula-token-file-"));
+		const tokenPath = path.join(tokenDir, "token");
+		fs.writeFileSync(tokenPath, "file-secret-token-12345\n", { mode: 0o600 });
+		try {
+			delete process.env.HULA_CLOUD_TOKEN;
+			process.env.HULA_CLOUD_TOKEN_FILE = tokenPath;
+			const srv = startCloudServer({ port: 0, dataDir: tmpData });
+			try {
+				const denied = await fetch(`${srv.url}/api/projects`);
+				expect(denied.status).toBe(401);
+				const ok = await fetch(`${srv.url}/api/projects`, {
+					headers: { Authorization: "Bearer file-secret-token-12345" },
+				});
+				expect(ok.status).toBe(200);
+			} finally {
+				srv.stop();
+			}
+
+			process.env.HULA_CLOUD_TOKEN = "conflict-token";
+			expect(() => startCloudServer({ port: 0, dataDir: tmpData })).toThrow("ERR_AUTH_TOKEN_CONFLICT");
+
+			delete process.env.HULA_CLOUD_TOKEN;
+			process.env.HULA_CLOUD_TOKEN_FILE = path.join(tokenDir, "missing");
+			expect(() => startCloudServer({ port: 0, dataDir: tmpData })).toThrow("ERR_AUTH_TOKEN_FILE_INVALID");
+		} finally {
+			if (prevToken === undefined) delete process.env.HULA_CLOUD_TOKEN;
+			else process.env.HULA_CLOUD_TOKEN = prevToken;
+			if (prevFile === undefined) delete process.env.HULA_CLOUD_TOKEN_FILE;
+			else process.env.HULA_CLOUD_TOKEN_FILE = prevFile;
+			fs.rmSync(tokenDir, { recursive: true, force: true });
 		}
 	});
 });

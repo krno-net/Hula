@@ -7,7 +7,7 @@
  * and every component rethemes instantly.
  */
 
-:root {
+:root, .light {
   color-scheme: light;
 
   /* -- Surface / Foreground pairs ------------------------------ */

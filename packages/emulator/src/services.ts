@@ -1,7 +1,8 @@
 // One service registry shared by game, the headless renderer and test hosts.
 import { EnumItem, Enum, Vector2, Vector3, TweenInfo, MockCFrame } from "./datatypes";
 import { RBXScriptSignal } from "./scheduler";
-import { RaycastParams, Instance, Folder, type InputObject, GuiObject } from "./instances";
+import { createTween, ease, type MockTween } from "./tween";
+import { RaycastParams, Instance, Folder, type InputObject, GuiObject, TextBox } from "./instances";
 
 class MockUserInputService extends Instance {
 	MouseIcon = "";
@@ -33,6 +34,10 @@ class MockUserInputService extends Instance {
 
 	IsMouseButtonPressed(_button: EnumItem): boolean {
 		return false;
+	}
+
+	GetFocusedTextBox(): TextBox | undefined {
+		return TextBox.focused;
 	}
 
 	IsKeyDown(key: EnumItem): boolean {
@@ -99,46 +104,15 @@ class MockUserInputService extends Instance {
 	}
 }
 
-export interface MockTween {
-	readonly Instance: Instance;
-	readonly TweenInfo: TweenInfo;
-	PlaybackState: EnumItem;
-	readonly Completed: RBXScriptSignal<[EnumItem]>;
-	Play(): void;
-	Cancel(): void;
-	Pause(): void;
-}
-
 class MockTweenService extends Instance {
 	constructor() {
 		super("TweenService", "TweenService");
 	}
 	Create(host: Instance, info: TweenInfo, goals: Record<string, unknown>): MockTween {
-		const completed = new RBXScriptSignal<[EnumItem]>();
-		const tween: MockTween = {
-			Instance: host,
-			TweenInfo: info,
-			PlaybackState: Enum.PlaybackState.Begin,
-			Completed: completed,
-			Play() {
-				tween.PlaybackState = Enum.PlaybackState.Playing;
-				const rec = host as unknown as Record<string, unknown>;
-				for (const [key, val] of Object.entries(goals)) {
-					rec[key] = val;
-					host._notifyPropertyChanged(key);
-				}
-				tween.PlaybackState = Enum.PlaybackState.Completed;
-				completed.Fire(Enum.PlaybackState.Completed);
-			},
-			Cancel() {
-				tween.PlaybackState = Enum.PlaybackState.Cancelled;
-				completed.Fire(Enum.PlaybackState.Cancelled);
-			},
-			Pause() {
-				tween.PlaybackState = Enum.PlaybackState.Paused;
-			},
-		};
-		return tween;
+		return createTween(host, info, goals);
+	}
+	GetValue(alpha: number, style: EnumItem, direction: EnumItem): number {
+		return ease(alpha, style, direction);
 	}
 }
 
@@ -190,6 +164,8 @@ class MockRunService extends Instance {
 class MockGuiService extends Instance {
 	SelectedObject: GuiObject | undefined = undefined;
 	MenuIsOpen = false;
+	ReducedMotionEnabled = false;
+	PreferredTransparency = 1;
 	readonly MenuOpened = new RBXScriptSignal<[]>();
 	readonly MenuClosed = new RBXScriptSignal<[]>();
 	private insetTopLeft = new Vector2(0, 0);
@@ -293,7 +269,21 @@ export const RunService = new MockRunService();
 export const GuiService = new MockGuiService();
 export const Players = new MockPlayers();
 export const ReplicatedStorage = new Folder("ReplicatedStorage");
-export const StarterGui = new Folder("StarterGui");
+/** Remembers which parts of Roblox's own interface a game hides. */
+class StarterGuiService extends Folder {
+	private readonly coreGui = new Map<unknown, boolean>();
+
+	SetCoreGuiEnabled(part: unknown, enabled: boolean): void {
+		this.coreGui.set(part, enabled);
+	}
+
+	GetCoreGuiEnabled(part: unknown): boolean {
+		return this.coreGui.get(part) ?? true;
+	}
+
+	SetCore(): void {}
+}
+export const StarterGui = new StarterGuiService("StarterGui");
 export const Lighting = new Folder("Lighting");
 
 class MockCamera extends Instance {
@@ -367,8 +357,11 @@ export function resetServices(): void {
 	for (const service of Object.values(services)) service.Destroy();
 	UserInputService.reset();
 	RunService.reset();
+	TextBox.focused = undefined;
 	GuiService.SelectedObject = undefined;
 	GuiService.MenuIsOpen = false;
+	GuiService.ReducedMotionEnabled = false;
+	GuiService.PreferredTransparency = 1;
 	GuiService.setGuiInset(Vector2.zero, Vector2.zero);
 	Players.LocalPlayer.Character.Destroy();
 	Players.LocalPlayer.Destroy();

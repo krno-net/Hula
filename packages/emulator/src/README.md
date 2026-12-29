@@ -7,11 +7,15 @@ Use the [package entry point](../index.ts) from other packages. [roblox-runtime.
 | Responsibility | Modules |
 |---|---|
 | Host bindings | [luau.ts](luau.ts) defines the language shims. [globals.ts](globals.ts) adds Roblox globals. [bindings.ts](bindings.ts) installs and restores descriptors. |
-| Runtime | [datatypes.ts](datatypes.ts) defines values and enums. [instances.ts](instances.ts) owns the instance tree and GUI factories. [scheduler.ts](scheduler.ts) manages signals and virtual time. |
+| Runtime | [datatypes.ts](datatypes.ts) defines values and enums. [instances.ts](instances.ts) owns the instance tree and GUI factories. [scheduler.ts](scheduler.ts) manages signals and virtual time. [tween.ts](tween.ts) applies easing styles to tweens. |
 | Service lookup | [services.ts](services.ts) shares one registry between `game.GetService` and the imports resolved by [bun-host.ts](bun-host.ts). |
-| React | [react-elements.ts](react-elements.ts) constructs and classifies elements. [react-host.ts](react-host.ts) reconciles them and cleans up roots. |
+| React | [react-elements.ts](react-elements.ts) constructs and classifies elements. [react-host.ts](react-host.ts) reconciles them, runs child effects before parent effects, propagates context through memoized ancestors and cleans up roots. |
 | Layout | [roblox-layout.ts](roblox-layout.ts) measures text, places native objects and audits the result. |
 | Output | [visual-snapshot.ts](visual-snapshot.ts) exports HTML. Cloud owns the screenshot process. |
+
+## Compare values
+
+Roblox compares `Color3`, `Vector2`, `UDim` and `UDim2` by value. The emulator shares equal instances, so `===` behaves the same way.
 
 ## Debug a resize
 

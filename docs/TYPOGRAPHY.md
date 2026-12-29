@@ -92,7 +92,8 @@ function InventoryItem({ name }: { name: string }) {
 
 ## Know the native limits
 
-- **Weights.** The [font mapping](../packages/core/src/layout/layout.ts) accepts steps of 100 from 100 to 900, plus `normal` and `bold`. An unrecognized value such as `650` falls back to Regular.
+- **Families.** Name any [font that ships with Roblox](../packages/cli/lab/guide/css.md#pick-from-these-names), such as `"Fredoka One"`. Hula takes the first one in the list that it knows, and Builder Sans otherwise.
+- **Weights.** The [weight mapping](../packages/core/src/layout/layout.ts) accepts steps of 100 from 100 to 900, plus `normal` and `bold`. An unrecognized value such as `650` falls back to Regular.
 - **Line height.** Use a positive number such as `1.5`. Hula clamps the native multiplier to 0.75–3. Avoid percentage line heights.
 - **Fields.** Set `font-size`, `font-weight` and `line-height` directly on controls. Select menus keep each option on one line. The [text field renderer](../packages/core/src/html/elements/parts.tsx) enables wrapping for `textarea`. Check the placeholder, the focused field and a long value.
 - **Counters.** Reserve space for the widest expected value. Hula’s [supported CSS](WEB_PARITY_SPEC.md#typography) does not promise tabular digits, custom letter spacing or balanced wrapping.

@@ -4,7 +4,7 @@ import {
 	EnumItem, Enum, Color3, Vector2, Vector3, UDim, UDim2, TweenInfo, Rect, ColorSequenceKeypoint,
 	ColorSequence, NumberSequenceKeypoint, NumberSequence, Font, MockCFrame,
 } from "./datatypes";
-import { task } from "./scheduler";
+import { clock, task } from "./scheduler";
 import { RaycastParams, Instance, createRobloxInstance } from "./instances";
 import { userGameSettings, game } from "./services";
 
@@ -266,7 +266,7 @@ export function installRobloxBindings() {
 
 		// Extended os
 		g.os = {
-			clock: () => performance.now() / 1000,
+			clock,
 			time: (tbl?: { year: number; month: number; day: number; hour?: number; min?: number; sec?: number }) => {
 				if (!tbl) return Math.floor(Date.now() / 1000);
 				const d = new Date(tbl.year, tbl.month - 1, tbl.day, tbl.hour ?? 12, tbl.min ?? 0, tbl.sec ?? 0);

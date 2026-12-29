@@ -213,7 +213,7 @@ export function parseInlineStyle(style: string): Decl[] {
 }
 
 /** Evaluates a media query list against a viewport. Unknown features are false, so their rules stay off. */
-export function evaluateMedia(query: string, viewport: Vector2): boolean {
+export function evaluateMedia(query: string, viewport: Vector2, reducedMotion = false): boolean {
 	for (const part of splitTop(query.lower(), ",")) {
 		let text = trim(part);
 		let negate = false;
@@ -226,7 +226,7 @@ export function evaluateMedia(query: string, viewport: Vector2): boolean {
 		if (afterOnly !== undefined) text = afterOnly as string;
 		let ok = true;
 		for (const term of (text.gsub("%s+and%s+", "\0")[0] as string).split("\0")) {
-			if (!mediaTerm(trim(term), viewport)) {
+			if (!mediaTerm(trim(term), viewport, reducedMotion)) {
 				ok = false;
 				break;
 			}
@@ -236,7 +236,7 @@ export function evaluateMedia(query: string, viewport: Vector2): boolean {
 	return false;
 }
 
-function mediaTerm(term: string, viewport: Vector2): boolean {
+function mediaTerm(term: string, viewport: Vector2, reducedMotion: boolean): boolean {
 	if (term === "all" || term === "screen") return true;
 	const [feature, value] = term.match("^%(%s*([%w%-]+)%s*:?%s*(.-)%s*%)$") as LuaTuple<[string?, string?]>;
 	if (feature === undefined) return false;
@@ -251,6 +251,7 @@ function mediaTerm(term: string, viewport: Vector2): boolean {
 		case "max-height":
 			return viewport.Y <= (px(value ?? "") ?? -math.huge);
 		case "prefers-reduced-motion":
+			return reducedMotion ? value === "reduce" || value === "" : value === "no-preference";
 		case "prefers-contrast":
 		case "prefers-reduced-transparency":
 			return value === "no-preference";

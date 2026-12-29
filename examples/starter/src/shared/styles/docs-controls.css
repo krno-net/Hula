@@ -1,0 +1,173 @@
+/* Layout for the live control examples. */
+.sd-controls-field {
+  width: 100%;
+  max-width: 20rem;
+}
+
+.sd-controls-payments {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.sd-controls-payments .table-container {
+  overflow: hidden;
+}
+
+.sd-controls-payments .table-head,
+.sd-controls-payments .table-cell {
+  padding: 0 var(--spacing);
+  height: 2.25rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.sd-controls-payments .table-head {
+  display: flex;
+  align-items: center;
+}
+
+.sd-controls-payments .table-head:last-child {
+  justify-content: flex-end;
+}
+
+.sd-controls-payments .sd-controls-sort {
+  padding: 0 var(--spacing);
+}
+
+.sd-controls-total {
+  text-align: right;
+}
+
+.sd-controls-drawer.sheet {
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+.sd-controls-settings {
+  width: 100%;
+  max-width: 24rem;
+  margin: 0 auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+
+.sd-controls-handle {
+  background-color: var(--muted);
+  width: 4rem;
+  height: var(--spacing);
+  border-radius: var(--radius-sm);
+}
+
+.sd-controls-settings .sheet-description {
+  width: 100%;
+}
+
+.sd-controls-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.sd-controls-minutes {
+  width: 6rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.sd-controls-profile {
+  width: 15rem;
+}
+
+.sd-controls-profile .sd-controls-actions {
+  align-items: flex-start;
+}
+
+.sd-controls-bio {
+  width: 1px;
+  flex: 1;
+}
+
+.sd-controls-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 var(--spacing) 0 0.75rem;
+  height: 2.5rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.sd-controls-amount {
+  flex: 1;
+  width: 1px;
+  height: 2rem;
+  background: transparent;
+  border: none;
+  color: var(--foreground);
+}
+
+.sd-controls-amount:focus,
+.sd-controls-slot[data-state="active"],
+.sd-controls-menu .dropdown-item:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
+.sd-controls-code {
+  width: 100%;
+  max-width: 15rem;
+}
+
+.sd-controls-slots {
+  display: flex;
+  position: relative;
+  width: 100%;
+  height: 2.5rem;
+  gap: var(--spacing);
+}
+
+.sd-controls-slot {
+  width: 1px;
+  flex: 1;
+  height: 2.5rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 1rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.sd-controls-entry {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  z-index: 1;
+}
+
+.sd-controls-bar {
+  width: 100%;
+}
+
+.sd-controls-bar .btn[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.sd-controls-menu {
+  width: 9rem;
+  position-area: bottom left;
+  position-try-fallbacks: flip-block, flip-inline;
+}

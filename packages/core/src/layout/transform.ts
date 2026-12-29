@@ -11,6 +11,8 @@ export interface Transform {
 }
 
 const ZERO: Len = { px: 0, pct: 0 };
+/** No transform. */
+export const STILL: Transform = { x: ZERO, y: ZERO, scale: 1, rotate: 0 };
 
 /** Reads transform (translate, scale, rotate functions) plus the individual translate/scale/rotate properties. */
 export function readTransform(c: Computed, ctx: LenContext): Transform {
@@ -54,6 +56,16 @@ export function readTransform(c: Computed, ctx: LenContext): Transform {
 	if (scale !== undefined && scale !== "none") t.scale *= tonumber(splitTop(scale, " ")[0]) ?? 1;
 	const rotate = c.props.get("rotate");
 	if (rotate !== undefined && rotate !== "none") t.rotate += angle(rotate);
+	// Inside a list a relative box moves from its own place, as a translate does. shortcut: a percentage there, which counts
+	// the parent's size, does nothing.
+	if (c.props.get("position") === "relative") {
+		const offset = (near: string, far: string): Len => {
+			const from = parseLength(c.props.get(near) ?? "", ctx);
+			return { px: from !== undefined ? from.px : -len(c.props.get(far)).px, pct: 0 };
+		};
+		t.x = add(t.x, offset("left", "right"));
+		t.y = add(t.y, offset("top", "bottom"));
+	}
 	return t;
 }
 

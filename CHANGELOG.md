@@ -4,7 +4,49 @@ All notable changes to Hula are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [0.6.0] - 2026-12-29
+
+### Agent lab
+
+- Added `hula lab` and seven `lab_` MCP tools. An agent can open a project without Studio, use it like a player and see each screen with measurements.
+- `lab film` shows an animation as labelled frames with the measured start, end, duration and curve of everything that moved. It reports jumps, missing entrances and exits, slow moves, soft pixels and endless loops.
+- `lab check` reviews phone, tablet and desktop sizes in one picture. It finds weak contrast, small targets, uneven gaps and content that is cut, covered, stacked or off screen. `lab open` lists CSS that Hula ignores.
+- Added [design](packages/cli/lab/guide/design.md), [pixel](packages/cli/lab/guide/pixels.md), [motion](packages/cli/lab/guide/motion.md) and [CSS](packages/cli/lab/guide/css.md) guides. New projects tell agents how to use them.
+
+### Motion and CSS
+
+- Dialogs and popovers now play their `@starting-style` entrance and fade out before they leave. A closing dialog releases input at once.
+- `translate` moves elements inside flex and grid layouts. Keyframes can animate `scale` and `translate`.
+- `animation-fill-mode` holds the first keyframe during a delay. `allow-discrete` works in the `transition` shorthand.
+- Borders and layers inside a scaled box no longer scale twice.
+- `prefers-reduced-motion` follows the player’s Roblox setting.
+- Added `:nth-child()` and `:nth-last-child()`.
+- Built-in icons are now drawn from lines at the size you set, and there are more of them. A checked checkbox uses the same check.
+- `font-family` accepts every font that ships with Roblox by name.
+- In a padded box that sizes itself to its content, one-sided borders and `position: absolute` children now sit on the edges of the box. They used to move left by the padding.
+- One-sided borders stay at least one screen pixel thick, so a small screen no longer loses a divider.
+- The inner of two nested lists scrolls when the pointer enters both at once. Of two lists that overlap, the one in front scrolls.
+- A color that fades to `transparent` keeps its hue. A change without a transition ends the one still running, and `transition-duration`, `transition-delay` and `transition-timing-function` override the shorthand before them.
+- `border` and `outline` can show together, and `outline-offset` leaves a gap.
+- `visibility: hidden` keeps the element's place in a list.
+- `height: 100%` works inside a stretched flex item, an item with its own height keeps it, and `aspect-ratio` follows a relative width.
+- A press, hover, focus or class that moves, outlines or enables an element no longer rebuilds what is inside it.
+- A box that sizes to its content fades together with its background and its absolute children.
+- A box fades as a group by its measured size, and never changes how it is built while it is on screen.
+- `visibility: hidden` and `pointer-events: none` stop a button from taking clicks and gamepad focus.
+- Text with `text-overflow: ellipsis` gives way in a row without `flex: 1`. Art in a component goes behind the content with `z-index: -1`.
+- Built-in icons keep one line thickness at 16 and 20 px.
+- Gradient stops accept pixels and `calc()`, and a color can hold between two places (`red 0 50%`). Slanted gradients reach the corners of a wide or tall box, and `to top right` runs from corner to corner.
+- `top` and `left` move a `position: relative` box.
+- A transition that starts together with its change now plays instead of jumping.
+- A menu item with a margin or a press movement is as wide as the menu.
+- Grid columns accept fixed lengths, and equal ones wrap. `row-reverse` and `column-reverse` work.
+- Absolute boxes can sit behind content through `z-index`. They accept margins, including negative ones, and scale from their center.
+- `translate` can cover any distance without a jump. `width` and `height` play in keyframes and `@starting-style`.
+- Hover and press styles work again after an entry animation ends. A later `animation` or `transition` replaces the longhands before it.
+- `opacity` on a button fades its icon and text. `opacity: 0` hides a slider but keeps it usable.
+- `aria-*` booleans match `"true"` and `"false"` selectors, so `aria-selected={true}` works as written. `data-*={true}` matches `"true"`, and `false` leaves the attribute out.
+- A moving or positioned element keeps its `max-width`, `min-width` and `z-index`.
 
 ### Agent tools
 
@@ -13,6 +55,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### License
 
 - Hula is now available under the [Apache License 2.0](LICENSE). You can use, change and share it, including in commercial projects. Shared copies must keep the credit in [NOTICE](NOTICE), which release packages now include.
+
+### Component library
+
+- Added [eleven composable controls](docs/COMPONENTS.md) to the registry and starter gallery, including a responsive sidebar. The original command dialog and carousel APIs remain available.
+- Added Studio fixtures in `Library.tsx`. Custom Hula slots can accept plain text in TSX.
+- Added `IconRegistry.registerSet` for Iconify sets packed into sprite sheets, and a [maintainer tool](scripts/README.md#publish-icon-sets) that packs, uploads and shares them. `pnpm icons` opens a local browser of every packed set.
+- Fixed emulator context updates through memoized ancestors so a nested sidebar trigger can reopen its panel.
 
 ## [0.5.2] - 2026-12-22
 

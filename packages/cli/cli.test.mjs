@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { add as addItems } from "./commands/add.mjs";
 import { createProject } from "./scaffold/project.mjs";
 import { startDev } from "./dev/server.mjs";
 import { devStatus, ownDev, stopDev } from "./dev/session.mjs";
@@ -125,7 +126,17 @@ test("Reload isolates compiler imports, changes scope and keeps Play out of norm
 	writeFileSync(main, "print('normal startup')");
 	const preview = openPreview(dir, options);
 	try {
-		const { tree } = JSON.parse(read(preview.path));
+		const { tree, syncRules } = JSON.parse(read(preview.path));
+		// Rojo only applies custom text rules to files inside the serving project's directory.
+		const shared = tree.ReplicatedStorage.TS.$path;
+		assert.equal(dirname(shared), dirname(preview.path));
+		assert.notEqual(dirname(preview.path), join(dir, "out"));
+		const css = join(dir, "out/shared/app.css");
+		writeFileSync(css, ".app { color: red; }");
+		assert.equal(read(join(shared, "app.css")), read(css));
+		writeFileSync(css, ".app { color: blue; }");
+		assert.equal(read(join(shared, "app.css")), read(css));
+		assert.deepEqual(syncRules, [{ pattern: "*.css", use: "text" }]);
 		const live = tree.ReplicatedStorage.HulaLive;
 		assert.ok(tree.ServerStorage.HulaPreview.AgentRequest);
 		assert.equal(live.AgentRequest, undefined);
@@ -169,6 +180,8 @@ test("Reload isolates compiler imports, changes scope and keeps Play out of norm
 	} finally {
 		preview.close();
 	}
+	assert.equal(existsSync(preview.path), false);
+	assert.equal(read(join(dir, "out/shared/app.css")), ".app { color: blue; }");
 	assert.throws(() => requestReload(dir, []), /Start hula dev/);
 });
 
@@ -748,6 +761,93 @@ test("hula --version and hula init work end-to-end via CLI", () => {
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+function createAddProject(t) {
+	const dir = mkdtempSync(join(tmpdir(), "hula-cli-add-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	createProject(dir, { registryDir });
+	const add = (...names) => {
+		const result = spawnSync(process.execPath, [hulaBin, "add", ...names], {
+			cwd: dir,
+			env: { ...process.env, HULA_NO_UPDATE_CHECK: "1" },
+			encoding: "utf8",
+			timeout: 5000,
+		});
+		assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+	};
+	const read = (file) => readFileSync(join(dir, file), "utf8");
+	return { dir, add, read };
+}
+
+test("hula add copies composable TSX and CSS pairs from the registry and matches the starter", (t) => {
+	const { add, read } = createAddProject(t);
+	const starter = join(cliDir, "../../examples/starter");
+	const names = [
+		"code-block", "command", "chart", "carousel", "bubble", "attachment",
+		"context-menu", "marker", "questionnaire", "resizable", "sidebar",
+	];
+	add(...names);
+	for (const name of names) {
+		for (const [source, destination] of [
+			[`ui/${name}.tsx`, `src/client/ui/${name}.tsx`],
+			[`components/${name}.css`, `src/shared/styles/components/${name}.css`],
+		]) {
+			const expected = readFileSync(join(registryDir, source), "utf8");
+			assert.ok(expected.trim(), `empty registry file ${source}`);
+			assert.equal(read(destination), expected, `generated ${destination}`);
+			assert.equal(readFileSync(join(starter, destination), "utf8"), expected, `starter ${destination}`);
+		}
+	}
+});
+
+test("hula add --all ignores registry documentation", (t) => {
+	const { dir, add } = createAddProject(t);
+	add("--all");
+	for (const folder of ["src/client/ui", "src/shared/styles/components"]) {
+		assert.ok(!readdirSync(join(dir, folder)).some(file => file.startsWith("README")));
+	}
+});
+
+test("hula add copies an icon set by name and leaves icon sets out of --all", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "hula-icons-"));
+	const cwd = process.cwd();
+	t.after(() => {
+		process.chdir(cwd);
+		rmSync(dir, { recursive: true, force: true });
+	});
+	const registry = join(dir, "registry");
+	for (const folder of ["components", "ui", "icons/demo"]) mkdirSync(join(registry, folder), { recursive: true });
+	writeFileSync(join(registry, "theme.css"), "");
+	for (const file of ["index.ts", "names-1.ts"]) writeFileSync(join(registry, "icons/demo", file), file);
+	process.chdir(dir);
+	const config = () => ({ styles: "shared/styles" });
+	addItems(registry, ["--all"], config);
+	assert.ok(!existsSync("src/client/ui/icons"));
+	addItems(registry, ["icons/demo"], config);
+	for (const file of ["index.ts", "names-1.ts"]) assert.equal(readFileSync(join("src/client/ui/icons/demo", file), "utf8"), file);
+	assert.throws(() => addItems(registry, ["icons/../ui"], config), /unknown/);
+});
+
+test("hula add preserves edited TSX and CSS by default and restores missing counterparts", (t) => {
+	const { dir, add, read } = createAddProject(t);
+	const code = "src/client/ui/code-block.tsx";
+	const styles = "src/shared/styles/components/command.css";
+	const missingCode = "src/client/ui/command.tsx";
+	const missingStyles = "src/shared/styles/components/code-block.css";
+	add("code-block", "command");
+	const customCode = "export const language = 'Luau';\n";
+	const customStyles = ".command { display: flex; }\n";
+	writeFileSync(join(dir, code), customCode);
+	writeFileSync(join(dir, styles), customStyles);
+	rmSync(join(dir, missingCode));
+	rmSync(join(dir, missingStyles));
+
+	add("code-block", "command");
+	assert.equal(read(code), customCode);
+	assert.equal(read(styles), customStyles);
+	assert.equal(read(missingCode), readFileSync(join(registryDir, "ui/command.tsx"), "utf8"));
+	assert.equal(read(missingStyles), readFileSync(join(registryDir, "components/code-block.css"), "utf8"));
 });
 
 test("checkForUpdateNotice caches results for 24h, warns when outdated, and stays silent offline or when disabled", async () => {

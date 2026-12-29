@@ -4,6 +4,7 @@ import type { Computed, StyleEngine } from "../css/cascade";
 import type { El } from "../css/selector";
 import { parseColor, parseLength, parseNumber, splitTop, trim, type Len, type LenContext, type Rgba } from "../css/values";
 import { parseCornerRadii, type CornerRadii } from "./corners";
+import { fontFamily } from "./fonts";
 import { parseGridColumns, type GridTemplate } from "./grid";
 import { readTransform, type Transform } from "./transform";
 
@@ -21,6 +22,8 @@ export interface ParentInfo {
 	el: El;
 	computed: Computed;
 	layout: Layout;
+	/** row-reverse or column-reverse: children are ordered from the last to the first. */
+	reverse?: boolean;
 	/** align-items: stretch on a flex container */
 	stretch: boolean;
 	/** The container sizes its width to its content (AutomaticSize X), so a child must not use Scale X. */
@@ -48,6 +51,10 @@ export interface PaintKind {
 	ctx: LenContext;
 	/** Position and AnchorPoint from anchor positioning, which replace left/top. */
 	place?: [UDim2, Vector2];
+	/** Known sizes of an absolute box that scales. Roblox scales around the AnchorPoint, so it moves to the center on these axes. */
+	grows?: { x?: UDim; y?: UDim };
+	/** The background is drawn behind the element, so boxes with a lower z-index fit between the two. */
+	backless?: boolean;
 }
 
 export const WEIGHTS: Record<string, Enum.FontWeight> = {
@@ -72,15 +79,6 @@ export const V_ALIGN = { start: Enum.VerticalAlignment.Top, center: Enum.Vertica
 export const LINE_ALIGN = { start: Enum.ItemLineAlignment.Start, center: Enum.ItemLineAlignment.Center, end: Enum.ItemLineAlignment.End };
 
 // Official Roblox Creator Store & built-in font families selectable via CSS font-family.
-const FONT_FAMILIES: Array<[string, string]> = [
-	["jetbrains", "rbxasset://fonts/families/RobotoMono.json"],
-	["fira", "rbxasset://fonts/families/RobotoMono.json"],
-	["mono", "rbxasset://fonts/families/RobotoMono.json"],
-	["inter", "rbxassetid://12187365364"],
-	["gotham", "rbxasset://fonts/families/GothamSSm.json"],
-	["builder", "rbxasset://fonts/families/BuilderSans.json"],
-];
-
 export function assignProps(target: Record<string, unknown>, ...sources: object[]) {
 	for (const source of sources) for (const [k, v] of pairs(source as Record<string, unknown>)) target[k] = v;
 }
@@ -103,6 +101,10 @@ export function colorOf(c: Computed, name: string): Rgba | undefined {
 	const current = parseColor(prop(c, "color") ?? "black");
 	const v = prop(c, name);
 	return v !== undefined ? parseColor(v, current) : undefined;
+}
+
+export function isHidden(c: Computed): boolean {
+	return prop(c, "visibility") === "hidden";
 }
 
 export function opacityOf(c: Computed): number {
@@ -179,19 +181,11 @@ export function textAlignment(c: Computed, display?: string): Enum.TextXAlignmen
 }
 
 export function fontOf(c: Computed, doc: LayoutFonts): Font {
-	const family = (prop(c, "font-family") ?? "").lower();
-	let fontFamily = doc.font.Family;
-	if (family !== "") {
-		for (const [needle, resolved] of FONT_FAMILIES) {
-			if (family.find(needle, 1, true)[0] !== undefined) {
-				fontFamily = needle === "mono" ? doc.mono.Family : resolved;
-				break;
-			}
-		}
-	}
+	const named = fontFamily(prop(c, "font-family") ?? "");
+	const family = named === undefined ? doc.font.Family : named === "mono" ? doc.mono.Family : named;
 	const weight = (WEIGHTS[prop(c, "font-weight") ?? "400"] as Enum.FontWeight | undefined) ?? Enum.FontWeight.Regular;
 	const style = prop(c, "font-style") === "italic" ? Enum.FontStyle.Italic : Enum.FontStyle.Normal;
-	return new Font(fontFamily, weight, style);
+	return new Font(family, weight, style);
 }
 
 export function resolveLineHeight(c: Computed): number | undefined {
@@ -216,7 +210,7 @@ export function transformText(c: Computed, text: string): string {
 /** Keep paint separate so animated hosts get their colors from paintOf. */
 export function textPaint(c: Computed, opacity: number) {
 	const [color, alpha] = colorOf(c, "color") ?? [new Color3(), 1];
-	return { TextColor3: color, TextTransparency: 1 - alpha * opacity };
+	return { TextColor3: color, TextTransparency: isHidden(c) ? 1 : 1 - alpha * opacity };
 }
 
 export function textProps(c: Computed, doc: LayoutFonts) {
@@ -226,6 +220,18 @@ export function textProps(c: Computed, doc: LayoutFonts) {
 export function allowsTextWrap(c: Computed) {
 	const whiteSpace = prop(c, "white-space");
 	return whiteSpace !== "nowrap" && whiteSpace !== "pre";
+}
+
+/** Whether a text gives way in a row and ends in an ellipsis, as CSS does without any flex property. */
+export function shrinksText(c: Computed, parent: ParentInfo): boolean {
+	return (
+		parent.layout === "row" &&
+		!parent.autoWidth &&
+		parent.grid === undefined &&
+		!allowsTextWrap(c) &&
+		prop(c, "text-overflow") === "ellipsis" &&
+		(parseNumber(prop(c, "flex-shrink") ?? "1") ?? 1) > 0
+	);
 }
 
 export function labelProps(c: Computed, doc: LayoutFonts, constrained: boolean, display?: string, align?: Enum.TextXAlignment) {
@@ -259,6 +265,8 @@ export function selectGlyphProps(text: SelectTextProps, sizeReduction: number, t
 	};
 }
 
+export const isReversed = (c: Computed) => isFlex(prop(c, "display") ?? "") && (prop(c, "flex-direction") ?? "").match("%-reverse$")[0] !== undefined;
+
 export function listLayout(layout: Layout, c: Computed, ctx: LenContext, grid?: GridTemplate, fillCross = false) {
 	const textAlign = alignment(prop(c, "text-align")) ?? "start";
 	if (layout === "block")
@@ -282,7 +290,9 @@ export function listLayout(layout: Layout, c: Computed, ctx: LenContext, grid?: 
 		};
 	const row = layout === "row";
 	const justify = prop(c, "justify-content");
-	const main = alignment(justify) ?? "start";
+	const along = alignment(justify) ?? "start";
+	// A reversed container starts at the far end.
+	const main = !isReversed(c) || along === "center" ? along : along === "start" ? "end" : "start";
 	const alignItems = prop(c, "align-items") ?? "normal";
 	const cross = alignment(alignItems);
 	const distribution = flexDistribution(justify);
@@ -337,18 +347,19 @@ export function placement(c: Computed, t: Transform): LuaTuple<[UDim2, Vector2]>
 	const right = length(c, "right");
 	const top = length(c, "top");
 	const bottom = length(c, "bottom");
+	const margin = (side: string) => length(c, `margin-${side}`)?.px ?? 0;
 	let x = new UDim();
 	let ax = 0;
-	if (left !== undefined) x = new UDim(left.pct, left.px);
+	if (left !== undefined) x = new UDim(left.pct, left.px + margin("left"));
 	else if (right !== undefined) {
-		x = new UDim(1 - right.pct, -right.px);
+		x = new UDim(1 - right.pct, -right.px - margin("right"));
 		ax = 1;
 	}
 	let y = new UDim();
 	let ay = 0;
-	if (top !== undefined) y = new UDim(top.pct, top.px);
+	if (top !== undefined) y = new UDim(top.pct, top.px + margin("top"));
 	else if (bottom !== undefined) {
-		y = new UDim(1 - bottom.pct, -bottom.px);
+		y = new UDim(1 - bottom.pct, -bottom.px - margin("bottom"));
 		ay = 1;
 	}
 	// translate(-50%) moves by half the box's own size, which is what AnchorPoint does.
@@ -373,22 +384,37 @@ export function modalPlacement(c: Computed, t: Transform): LuaTuple<[UDim2, Vect
 	);
 }
 
+/** The middle of a length as a share of it. An odd pixel count takes the pixel before, because an offset has no halves. */
+function middleOf(size: UDim): number {
+	const pixels = math.abs(size.Offset);
+	// One or two pixels beside a share would put the middle too far off.
+	return pixels >= (size.Scale === 0 ? 1 : 3) ? math.floor(pixels / 2) / pixels : 0.5;
+}
+
+/** How far Position and AnchorPoint move to put the anchor in the middle of a box that grows. The box itself stays where it is. */
+export function towardCenter(anchor: Vector2, grows: PaintKind["grows"]): LuaTuple<[UDim2, Vector2]> {
+	const [x, y] = [grows?.x, grows?.y];
+	const by = new Vector2(x !== undefined ? middleOf(x) - anchor.X : 0, y !== undefined ? middleOf(y) - anchor.Y : 0);
+	return $tuple(new UDim2(by.X * (x?.Scale ?? 0), math.round(by.X * (x?.Offset ?? 0)), by.Y * (y?.Scale ?? 0), math.round(by.Y * (y?.Offset ?? 0))), by);
+}
+
 /** The instance properties that animate: colors, transparencies, rotation, and position for absolute boxes. */
 export function paintOf(c: Computed, kind: PaintKind): Record<string, unknown> {
-	const opacity = opacityOf(c);
+	const opacity = isHidden(c) ? 0 : opacityOf(c);
 	const own = kind.group ? 1 : opacity;
 	const background = colorOf(c, "background-color");
 	const out: Record<string, unknown> = kind.hasText ? textPaint(c, own) : {};
 	out.BackgroundColor3 = background?.[0] ?? new Color3();
-	out.BackgroundTransparency = background !== undefined ? 1 - background[1] * own : 1;
+	out.BackgroundTransparency = background !== undefined && kind.backless !== true ? 1 - background[1] * own : 1;
 	if (kind.image) out.ImageTransparency = 1 - own;
 	if (kind.group) out.GroupTransparency = 1 - opacity;
 	const t = readTransform(c, kind.ctx);
 	out.Rotation = t.rotate;
 	if (kind.absolute) {
 		const [position, anchor] = kind.place ?? placement(c, t);
-		out.Position = position;
-		out.AnchorPoint = anchor;
+		const [shift, toCenter] = towardCenter(anchor, kind.grows);
+		out.Position = position.add(shift);
+		out.AnchorPoint = new Vector2(anchor.X + toCenter.X, anchor.Y + toCenter.Y);
 	}
 	return out;
 }
@@ -424,7 +450,17 @@ export interface BoxSizeResult {
 	autoX: boolean;
 	autoY: boolean;
 	stretchedInAutoWidth: boolean;
+	/** width / height, for a relative width whose height follows. */
+	aspect?: number;
 }
+
+function scrollsY(c: Computed): boolean {
+	const overflow = prop(c, "overflow-y") ?? prop(c, "overflow");
+	return overflow === "auto" || overflow === "scroll";
+}
+
+/** Elements with a size of their own, which a row does not stretch. */
+const REPLACED = new Set(["img", "svg", "input", "select", "textarea", "progress", "meter", "br"]);
 
 /** Resolves CSS width/height, flex-basis, AutomaticSize invariants, aspect-ratio, anchor-size(), grid columns, and inset stretching. */
 export function computeBoxSize(input: {
@@ -438,8 +474,10 @@ export function computeBoxSize(input: {
 	modal: boolean;
 	anchor: GuiObject | undefined;
 	docScale: number;
+	/** Place among the siblings, from 1. Picks the grid column. */
+	index: number;
 }): BoxSizeResult {
-	const { c, parent, ctx, tag, display, className, absolute, modal, anchor, docScale } = input;
+	const { c, parent, ctx, tag, display, className, absolute, modal, anchor, docScale, index } = input;
 	const alignSelf = alignment(prop(c, "align-self"));
 	// Flex items are blockified, so a stretching column fills them whatever their display.
 	const stretched = parent.layout === "column" && ((parent.stretch && alignSelf === undefined) || prop(c, "align-self") === "stretch");
@@ -451,8 +489,22 @@ export function computeBoxSize(input: {
 		tag !== "br" &&
 		!parent.autoWidth &&
 		(stretched || (parent.layout === "block" && !isInlineLevel(display)));
+	const ownRatio = parseAspectRatio(prop(c, "aspect-ratio"));
+	// A row with a height of its own stretches its items to it, and their children can take shares of that.
+	const fillHeight =
+		!modal &&
+		!absolute &&
+		parent.layout === "row" &&
+		!parent.autoHeight &&
+		parent.grid === undefined &&
+		ownRatio === undefined &&
+		!REPLACED.has(tag) &&
+		prop(parent.computed, "flex-wrap") !== "wrap" &&
+		// A row that scrolls lets its items grow past it.
+		!scrollsY(parent.computed) &&
+		((parent.stretch && alignSelf === undefined) || prop(c, "align-self") === "stretch");
 	const xAxis = axis(c, "width", fillWidth || tag === "br", ctx);
-	const yAxis = axis(c, "height", false, ctx);
+	const yAxis = axis(c, "height", fillHeight, ctx);
 	let width = xAxis[0];
 	let autoX = xAxis[1];
 	let height = yAxis[0];
@@ -478,7 +530,7 @@ export function computeBoxSize(input: {
 		width = new UDim(0, width.Offset);
 		autoX = true;
 	}
-	const aspectRatio = parseAspectRatio(prop(c, "aspect-ratio")) ?? parseAspectRatio(prop(parent.computed, "aspect-ratio"));
+	const aspectRatio = ownRatio ?? parseAspectRatio(prop(parent.computed, "aspect-ratio"));
 	if (!absolute && !modal && parent.autoHeight && height.Scale > 0) {
 		if (tag === "img" && height.Offset === 0) {
 			const refW = !autoX && width.Scale === 0 && width.Offset > 0 ? width.Offset : (parent.pxWidth ?? 160);
@@ -492,6 +544,13 @@ export function computeBoxSize(input: {
 	// Resolve CSS `aspect-ratio` into explicit pixel height when width is known in pixels and height is auto.
 	if (sizesToContent && aspectRatio !== undefined && !autoX && width.Scale === 0 && width.Offset > 0) {
 		height = new UDim(0, math.max(math.round(width.Offset / aspectRatio), 1));
+		sizesToContent = false;
+	}
+	// A share of the parent is only known to Roblox, so a constraint works out the height. It fits inside a box that is tall enough.
+	let aspect: number | undefined;
+	if (sizesToContent && ownRatio !== undefined && !autoX && width.Scale > 0) {
+		aspect = ownRatio;
+		height = new UDim(0, 10000);
 		sizesToContent = false;
 	}
 	// CSS Anchor Positioning: width: anchor-size(width) / height: anchor-size(height).
@@ -508,6 +567,11 @@ export function computeBoxSize(input: {
 			height = new UDim(0, pxH);
 			sizesToContent = false;
 		}
+	}
+	const track = !absolute && !modal ? parent.grid?.px?.[(math.max(index, 1) - 1) % parent.grid.columns] : undefined;
+	if (autoX && track !== undefined && track > 0) {
+		width = new UDim(0, track);
+		autoX = false;
 	}
 	// Uniform multi-column CSS Grid (e.g. repeat(3, 1fr)): divide row width evenly minus column gaps.
 	if (autoX && !absolute && !modal && parent.grid !== undefined && parent.grid.uniform && parent.grid.columns > 1 && !parent.autoWidth) {
@@ -538,7 +602,7 @@ export function computeBoxSize(input: {
 	// (e.g. .combobox-listbox) uses AutomaticSize.Y capped by UISizeConstraint.MaxSize.Y so it isn't 0px tall.
 	const flexGrowsY = parent.layout === "column" && (parseNumber(prop(c, "flex-grow") ?? "0") ?? 0) > 0;
 	const autoY = sizesToContent && (className !== "ScrollingFrame" || (!flexGrowsY && length(c, "max-height", ctx) !== undefined));
-	return { width, height, autoX, autoY, stretchedInAutoWidth };
+	return { width, height, autoX, autoY, stretchedInAutoWidth, aspect };
 }
 
 export interface BorderAnalysis {
@@ -574,6 +638,8 @@ export interface HostClassResolution {
 	hasText: boolean;
 	overflow: string | undefined;
 	scrolls: boolean;
+	/** The box has to fade or clip as one, so its size matters. */
+	fades: boolean;
 }
 
 /** Selects the Roblox instance class (Frame, ScrollingFrame, CanvasGroup, TextLabel, TextButton, ImageLabel). */
@@ -592,11 +658,17 @@ export function resolveHostClassName(input: {
 	startC: Computed | undefined;
 	hasOpacityKeyframe: boolean;
 	host: GuiObject | undefined;
+	/** What an absolute box sits in. */
+	within: GuiObject | undefined;
 	wasGroupRef: { current: boolean };
+	/** Whether the box was over 900 px when it was last on screen. */
+	large: boolean | undefined;
+	/** The width of the parent, when it is known in px. */
+	parentWidth: number | undefined;
 }): HostClassResolution {
-	const { c, el, ctx, tag, native, isTextBox, isButton, textOnly, svgImage, opacity, transitions, startC, hasOpacityKeyframe, host, wasGroupRef } = input;
+	const { c, el, ctx, tag, native, isTextBox, isButton, textOnly, svgImage, opacity, transitions, startC, hasOpacityKeyframe, within, wasGroupRef, large, parentWidth } = input;
 	const overflow = prop(c, "overflow-y") ?? prop(c, "overflow");
-	const scrolls = overflow === "auto" || overflow === "scroll";
+	const scrolls = scrollsY(c);
 	const cornerRadii = parseCornerRadii(c, ctx);
 	const cornerRadius = cornerRadii.udim;
 	const clipsRound =
@@ -612,13 +684,18 @@ export function resolveHostClassName(input: {
 		hasOpacityKeyframe;
 	const containerClass = scrolls ? "ScrollingFrame" : "Frame";
 	// Full-width / sheet / large (>900px) surfaces exceed Roblox's 1024px CanvasGroup texture budget and render blurry; keep them native Frames.
+	// A box pinned to both sides of a large one is known to be large before it mounts, so it never changes class midway.
+	const pinned = (from: string, to: string, size: number) => size > 900 && length(c, from) !== undefined && length(c, to) !== undefined;
 	const largeSurface =
+		(within !== undefined && (pinned("left", "right", within.AbsoluteSize.X) || pinned("top", "bottom", within.AbsoluteSize.Y))) ||
 		el.classes.has("sheet") ||
-		prop(c, "width") === "100%" ||
-		prop(c, "height") === "100%" ||
-		(host !== undefined && (host.AbsoluteSize.X > 900 || host.AbsoluteSize.Y > 900));
+		(length(c, "width", ctx)?.px ?? 0) > 900 ||
+		(length(c, "height", ctx)?.px ?? 0) > 900 ||
+		// A full width or height is a guess until the box is measured.
+		(large ?? ((prop(c, "width") === "100%" && (parentWidth ?? ctx.vw ?? 1280) > 900) || (prop(c, "height") === "100%" && (ctx.vh ?? 720) > 900)));
+	const groups = (fades || clipsRound) && !textOnly && !isTextBox && containerClass === "Frame";
 	if (largeSurface) wasGroupRef.current = false;
-	else if ((fades || clipsRound) && !textOnly && !isTextBox && containerClass === "Frame") wasGroupRef.current = true;
+	else if (groups) wasGroupRef.current = true;
 	// TextBox renders inside an outer Frame wrapper (UIPadding on TextBox directly breaks Roblox's caret alignment).
 	const className = isTextBox
 		? "Frame"
@@ -632,7 +709,7 @@ export function resolveHostClassName(input: {
 						? "CanvasGroup"
 						: containerClass;
 	const hasText = className === "TextLabel" || className === "TextButton";
-	return { cornerRadii, cornerRadius, clipsRound, className, hasText, overflow, scrolls };
+	return { cornerRadii, cornerRadius, clipsRound, className, hasText, overflow, scrolls, fades: groups };
 }
 
 export interface ChildLayoutInfo {
@@ -640,6 +717,15 @@ export interface ChildLayoutInfo {
 	layout: Layout;
 	stretchNow: boolean;
 	gridGapNow: number | undefined;
+}
+
+/** The width of a grid whose columns are equal and fixed, or undefined. */
+export function tracksWidth(c: Computed, grid: GridTemplate | undefined, gap: number): number | undefined {
+	if (grid?.px === undefined || !grid.uniform || grid.columns < 2) return undefined;
+	// shortcut: rows that are centered or spread wrap at the edge of the container, not after the last column.
+	const justify = prop(c, "justify-content");
+	if (flexDistribution(justify) !== Enum.UIFlexAlignment.None || (alignment(justify) ?? "start") !== "start") return undefined;
+	return grid.px[0] * grid.columns + gap * (grid.columns - 1);
 }
 
 /** Resolves a container's child flow mode (block, inline, flex row/column, or CSS Grid). */
@@ -655,7 +741,7 @@ export function resolveChildLayout(input: {
 	getHtmlChildProps: (child: defined) => { tag: string; style?: string; buildEl: () => El } | undefined;
 }): ChildLayoutInfo {
 	const { display, c, ctx, textOnly, children, engine, isTextChild, getHtmlChildProps } = input;
-	const grid = isGrid(display) ? parseGridColumns(prop(c, "grid-template-columns")) : undefined;
+	const grid = isGrid(display) ? parseGridColumns(prop(c, "grid-template-columns"), ctx) : undefined;
 	let layout: Layout = "block";
 	if (isFlex(display)) layout = (prop(c, "flex-direction") ?? "row").sub(1, 6) === "column" ? "column" : "row";
 	else if (grid !== undefined) layout = "row";

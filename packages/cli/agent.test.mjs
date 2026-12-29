@@ -179,8 +179,8 @@ test("Every MCP tool explains its fields and warns before it changes anything", 
 	const names = new Set(tools.map((tool) => tool.name));
 	for (const { name, description, annotations, inputSchema } of tools) {
 		for (const [field, schema] of Object.entries(inputSchema.properties)) assert.ok(schema.description, `${name} ${field}`);
-		for (const [mention] of description.matchAll(/studio_[a-z_]+/g)) assert.ok(names.has(mention), `${name} mentions ${mention}`);
-		assert.equal(annotations.readOnlyHint, ["studio_inspect", "studio_audit", "studio_compare"].includes(name), name);
+		for (const [mention] of description.matchAll(/(?:studio|lab)_[a-z_]+/g)) assert.ok(names.has(mention), `${name} mentions ${mention}`);
+		assert.equal(annotations.readOnlyHint, ["studio_inspect", "studio_audit", "studio_compare", "lab_look", "lab_inspect", "lab_guide"].includes(name), name);
 	}
 	for (const name of ["hover", "click", "scroll", "drag", "key", "text", "replay"]) {
 		assert.equal(tools.find((tool) => tool.name === "studio_" + name).annotations.destructiveHint, true);

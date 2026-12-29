@@ -10,15 +10,17 @@
 	"scripts": {
 		"create-hula": "bun packages/cli/create-hula.mjs --local",
 		"pack:create": "bun packages/cli/pack-create.mjs",
-		"build": "pnpm --dir packages/core build && pnpm --dir examples/starter exec rbxtsc",
+		"build": "pnpm --dir packages/core build && pnpm --dir examples/starter exec rbxtsc && pnpm build:lab",
+		"build:lab": "bun packages/emulator/lab/build.ts",
 		"check:architecture": "node scripts/check-architecture.mjs && node scripts/architecture.test.mjs",
 		"check:studio": "node scripts/studio-project.test.mjs && node scripts/check-studio.mjs",
-		"test": "node packages/core/tests/emulator.test.mjs && node --test packages/cli/cli.test.mjs packages/cli/devtools.test.mjs packages/cli/create-hula.test.mjs packages/cli/agent.test.mjs && bun packages/core/tests/engine.bench.ts && bun packages/core/tests/roblox-sim.test.ts && bun test packages/core/tests/parser-and-cleanup.test.ts && bun test packages/core/tests/roblox-emulator/ && bun test packages/emulator/session.test.ts",
+		"test": "node packages/core/tests/emulator.test.mjs && node --test packages/cli/cli.test.mjs packages/cli/devtools.test.mjs packages/cli/create-hula.test.mjs packages/cli/agent.test.mjs packages/cli/lab.test.mjs && bun packages/core/tests/engine.bench.ts && bun packages/core/tests/roblox-sim.test.ts && bun test packages/core/tests/parser-and-cleanup.test.ts && bun test packages/core/tests/roblox-emulator/ && bun test packages/emulator/session.test.ts && node --test scripts/icon-library.test.mjs scripts/icon-browser.test.mjs",
 		"emulator": "bun packages/emulator/dev-server.ts",
 		"browser:proxy": "bun scripts/browser-proxy.ts",
 		"cloud": "bun packages/cloud/src/server.ts",
 		"cloud:mcp": "bun packages/cloud/src/mcp.ts",
 		"test:cloud": "bun test ./packages/cloud/cloud.test.ts --timeout 20000",
+		"icons": "node scripts/icon-browser.mjs",
 		"test:studio": "node scripts/studio-test.mjs"
 	}
 }

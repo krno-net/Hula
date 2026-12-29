@@ -33,7 +33,8 @@ For a text issue, check the defaults in [ua.ts](ua.ts), then inspect the [native
 
 | File | Responsibility |
 | --- | --- |
-| [icons.ts](icons.ts) | `IconRegistry` for Roblox asset IDs, remote PNG icons, inline SVGs, and glyph fallbacks |
+| [icons.ts](icons.ts) | `IconRegistry` for Roblox asset IDs, sprite sheet icon sets, remote PNG icons, inline SVGs, and glyph fallbacks |
+| [drawnIcons.tsx](drawnIcons.tsx) | Built-in icons drawn from lines, rings and dots on a 24 px grid |
 | [blur.ts](blur.ts) | Experimental `backdrop-filter: blur()` camera quad and depth-of-field manager |
 | [presence.ts](presence.ts) | Live cursor and target highlights plus bounded target lookup for the Studio inspector |
 

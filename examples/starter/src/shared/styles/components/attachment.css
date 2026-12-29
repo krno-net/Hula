@@ -1,0 +1,133 @@
+@layer components {
+  .attachment-group { width: 100%; }
+  .attachment-track {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: var(--spacing) var(--spacing) 0.5rem;
+  }
+
+  .attachment-track .attachment { width: 16rem; }
+  .attachment-track .attachment[data-size="sm"] { width: 14rem; }
+  .attachment-track .attachment[data-size="xs"] { width: 12rem; }
+
+  /* The transparent trigger occupies the positioned layer behind the controls.
+     ZIndexBehavior.Sibling orders the entire layout branch above that layer. */
+  .attachment {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    background-color: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    font-size: 0.875rem;
+  }
+
+  .attachment-layout {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem;
+  }
+
+  .attachment-media {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--muted);
+    color: var(--foreground);
+    font-weight: 600;
+    font-size: 0.75rem;
+  }
+
+  .attachment-media svg { width: 1rem; height: 1rem; }
+  .attachment-media[data-variant="image"] { overflow: hidden; }
+  .attachment-media img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--radius-sm); }
+
+  .attachment[data-orientation="horizontal"] .attachment-content { flex: 1; }
+  .attachment-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing);
+    min-width: 0;
+  }
+
+  .attachment-title,
+  .attachment-description {
+    width: 100%;
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .attachment-title { font-weight: 500; }
+  .attachment-description { color: var(--muted-foreground); font-size: 0.75rem; }
+
+  .attachment-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing);
+  }
+
+  .attachment-trigger {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-xl);
+    background-color: transparent;
+    cursor: pointer;
+  }
+
+  .attachment-trigger:focus-visible,
+  .attachment-action:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .attachment-trigger:disabled { cursor: not-allowed; }
+
+  .attachment[data-size="sm"] .attachment-layout { gap: 0.5rem; }
+  .attachment[data-size="sm"] .attachment-media { width: 2rem; height: 2rem; }
+  .attachment[data-size="sm"] .attachment-title { font-size: 0.8125rem; }
+
+  .attachment[data-size="xs"] .attachment-layout { gap: var(--spacing); padding: var(--spacing); }
+  .attachment[data-size="xs"] .attachment-media { width: 1.75rem; height: 1.75rem; }
+  .attachment[data-size="xs"] .attachment-title { font-size: 0.75rem; }
+  .attachment[data-size="xs"] .attachment-description { display: none; }
+
+  .attachment[data-orientation="vertical"] .attachment-layout { flex-direction: column; align-items: stretch; }
+  .attachment[data-orientation="vertical"] .attachment-actions { align-self: flex-end; }
+  .attachment[data-orientation="vertical"] .attachment-media[data-variant="image"] {
+    width: 100%;
+    height: 8rem;
+  }
+
+  .attachment[data-state="idle"] { background-color: var(--muted); border-color: var(--input); }
+  .attachment[data-state="idle"] .attachment-media { background-color: var(--background); }
+
+  .attachment[data-state="error"] { border-color: var(--destructive); }
+  .attachment[data-state="error"] .attachment-media,
+  .attachment[data-state="error"] .attachment-description { color: var(--destructive); }
+
+  .attachment[data-state="uploading"] .attachment-title,
+  .attachment[data-state="processing"] .attachment-title {
+    color: var(--muted-foreground);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .attachment[data-state="uploading"] .attachment-title,
+    .attachment[data-state="processing"] .attachment-title {
+      animation: attachment-pulse 2s ease-in-out infinite;
+    }
+  }
+
+  @keyframes attachment-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+  }
+}

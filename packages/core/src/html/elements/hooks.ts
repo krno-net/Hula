@@ -10,7 +10,7 @@ import { paintOf, type PaintKind } from "../../layout/layout";
 import { groupKinds, memberKind, type Group, type Groups, type Handle } from "../behaviors";
 import { makeEvent, type HulaEvent } from "../controls";
 import type { DocumentRegistry } from "../document";
-import { keyframeRun, type AnimationSpec, type KeyframeRun } from "../motion";
+import { keyframeRun, propertiesOf, type AnimationSpec, type KeyframeRun } from "../motion";
 import { inside } from "../popover";
 
 /** Pointer position inside a GUI object, in its own pixels. */
@@ -241,25 +241,26 @@ export function usePopoverAndExitLifecycle(params: {
 	}, [open]);
 }
 
-/** Handles exit fade duration for display: none on popovers/dialogs or transition-behavior: allow-discrete. */
-export function useExitTransition(wantsHide: boolean, exitDuration: number, missingTarget: boolean): boolean {
-	const wasVisibleRef = useRef(false);
-	const [exiting, setExiting] = useState(false);
+/**
+ * Keeps an element that turns to display: none on screen until its transition ends. `shown` is false until the
+ * element has been drawn since it was last hidden, which is when @starting-style applies.
+ */
+export function useExitTransition(wantsHide: boolean, exitDuration: number, missingTarget: boolean): { exiting: boolean; shown: boolean } {
+	const shown = useRef(false);
+	const [, setEnded] = useState(0);
+	const exiting = wantsHide && shown.current && exitDuration > 0 && !missingTarget;
 	useEffect(() => {
-		if (!wantsHide) {
-			wasVisibleRef.current = true;
-			if (exiting) setExiting(false);
+		if (!exiting) {
+			shown.current = !wantsHide;
 			return;
 		}
-		if (wasVisibleRef.current && exitDuration > 0 && !missingTarget) {
-			wasVisibleRef.current = false;
-			setExiting(true);
-			const timer = task.delay(exitDuration, () => setExiting(false));
-			return () => task.cancel(timer);
-		}
-		wasVisibleRef.current = false;
-	}, [wantsHide, exitDuration]);
-	return exiting;
+		const timer = task.delay(exitDuration, () => {
+			shown.current = false;
+			setEnded((n) => n + 1);
+		});
+		return () => task.cancel(timer);
+	}, [wantsHide, exiting, exitDuration]);
+	return { exiting, shown: shown.current };
 }
 
 /** Subscribes to host-scoped managers: async icons, ScrollManager, PresenceManager, CursorManager, and BackdropBlurManager. */
@@ -363,19 +364,20 @@ export function buildKeyframePlan(input: {
 	el: El;
 	parentComputed: Computed;
 	style: string | undefined;
-	kind: PaintKind;
+	/** The instance properties one style gives. */
+	read: (c: Computed) => Record<string, unknown>;
 	engine: StyleEngine;
 }): { run: KeyframeRun | undefined; owned: Set<string> | undefined } {
-	const { animation, stops, c, el, parentComputed, style, kind, engine } = input;
+	const { animation, stops, c, el, parentComputed, style, read, engine } = input;
 	let run: KeyframeRun | undefined;
 	if (animation !== undefined && stops !== undefined && stops.size() > 0) {
-		const base = paintOf(c, kind);
+		const all = read(c);
 		const frames = stops.map((stop) => ({
 			offset: stop.offset,
-			props: paintOf(engine.compute(el, parentComputed, style, false, stop.decls), kind),
+			props: read(engine.compute(el, parentComputed, style, false, stop.decls)),
 		}));
-		if (frames[0].offset > 0) frames.unshift({ offset: 0, props: base });
-		if (frames[frames.size() - 1].offset < 1) frames.push({ offset: 1, props: base });
+		if (frames[0].offset > 0) frames.unshift({ offset: 0, props: all });
+		if (frames[frames.size() - 1].offset < 1) frames.push({ offset: 1, props: all });
 		// Only properties that actually change between stops are animated.
 		const changing = new Set<string>();
 		for (const frame of frames)
@@ -385,24 +387,21 @@ export function buildKeyframePlan(input: {
 			for (const key of changing) kept[key] = frame.props[key];
 			frame.props = kept;
 		}
-		if (changing.size() > 0) run = keyframeRun(animation, frames);
+		const base: Record<string, unknown> = {};
+		for (const key of changing) base[key] = all[key];
+		if (changing.size() > 0) run = keyframeRun(animation, frames, base);
 	}
-	let owned: Set<string> | undefined;
-	if (run !== undefined) {
-		owned = new Set();
-		for (const [key] of pairs(run.frames[0].props)) owned.add(key as string);
-	}
-	return { run, owned };
+	return { run, owned: run !== undefined ? propertiesOf(run) : undefined };
 }
 
 /** Computes @starting-style initial property map if any property differs from the final frame. */
 export function computeStartingInitial(
 	startC: Computed | undefined,
-	kind: PaintKind,
+	read: (c: Computed) => Record<string, unknown>,
 	instanceProps: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
 	if (startC === undefined) return undefined;
-	const from = paintOf(startC, kind);
+	const from = read(startC);
 	for (const [key, v] of pairs(from)) {
 		if (instanceProps[key as string] !== v) return from;
 	}

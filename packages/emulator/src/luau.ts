@@ -28,13 +28,15 @@ function luaPatternToRegex(pat: string, global = false): { re: RegExp; anchored:
 			const nxt = pat[i + 1];
 			i += 2;
 			if (nxt === "b" && i + 1 < pat.length) {
-				// %b() balanced parens (single-level approximation for transform functions)
+				// shortcut: %b() finds up to five nested pairs, raise it when CSS functions nest deeper.
 				const open = pat[i];
 				const close = pat[i + 1];
 				i += 2;
 				const eo = open.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 				const ec = close.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-				out += `${eo}[^${ec}]*${ec}`;
+				let pair = `${eo}[^${eo}${ec}]*${ec}`;
+				for (let depth = 1; depth < 5; depth++) pair = `${eo}(?:[^${eo}${ec}]|${pair})*${ec}`;
+				out += pair;
 				continue;
 			}
 			const lower = nxt.toLowerCase();
@@ -114,6 +116,12 @@ export function luauBindings() {
 	strings.upper = function (this: string) {
 		return this.toUpperCase();
 	};
+	strings.reverse = function (this: string) {
+		return [...this].reverse().join("");
+	};
+	strings.rep = function (this: string, n: number) {
+		return this.repeat(Math.max(n, 0));
+	};
 	strings.sub = function (this: string, i: number, j?: number) {
 		const len = this.length;
 		const start = i < 0 ? Math.max(len + i, 0) : Math.max(i - 1, 0);
@@ -190,6 +198,23 @@ export function luauBindings() {
 	arrays.size = function (this: unknown[]) {
 		return this.length;
 	};
+	// The rest of the roblox-ts Array type that JavaScript does not have. Positions count from 0 here.
+	arrays.insert = function (this: unknown[], index: number, value: unknown) {
+		this.splice(index, 0, value);
+	};
+	arrays.unorderedRemove = function (this: unknown[], index: number) {
+		if (index < 0 || index >= this.length) return undefined;
+		const removed = this[index];
+		const last = this.pop();
+		if (index < this.length) this[index] = last;
+		return removed;
+	};
+	arrays.mapFiltered = function (this: unknown[], callback: (value: unknown, index: number, array: unknown[]) => unknown) {
+		return this.map(callback).filter((value) => value !== undefined);
+	};
+	arrays.filterUndefined = function (this: unknown[]) {
+		return this.filter((value) => value !== undefined);
+	};
 	const origSort = Array.prototype.sort;
 	arrays.sort = function (
 		this: unknown[],
@@ -218,6 +243,17 @@ export function luauBindings() {
 		huge: Infinity,
 	};
 	globals.table = {
+		// Positions count from 1, as in Luau.
+		create: <T>(count: number, value: T): T[] => Array.from({ length: count }, () => value),
+		insert: <T>(list: T[], ...rest: [T] | [number, T]) => void (rest.length === 2 ? list.splice(rest[0] - 1, 0, rest[1]) : list.push(rest[0])),
+		remove: <T>(list: T[], at = list.length): T | undefined => list.splice(at - 1, 1)[0],
+		find: <T>(list: T[], value: T, from = 1): number | undefined => list.indexOf(value, from - 1) + 1 || undefined,
+		concat: (list: unknown[], separator = ""): string => list.join(separator),
+		clear: (list: { clear?(): void; length?: number }) => {
+			if (list.clear) list.clear();
+			else list.length = 0;
+		},
+		freeze: <T>(x: T): T => x,
 		clone: <T>(x: T): T => {
 			if (x instanceof Map) return new Map(x) as unknown as T;
 			if (x instanceof Set) return new Set(x) as unknown as T;

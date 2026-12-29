@@ -1,6 +1,7 @@
 // Renders HTML elements as Roblox UI objects, styled by the CSS engine.
 // Delegates pure layout/sizing/paint to ../layout/layout.ts, lifecycle hooks to ./elements/hooks.ts, and control parts to ./elements/parts.tsx.
 import React, { Children, createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "@rbxts/react";
+import type { Computed } from "../css/cascade";
 import type { El } from "../css/selector";
 import { parseNumber, trim, type LenContext } from "../css/values";
 import { parseCornerRadii } from "../layout/corners";
@@ -13,23 +14,29 @@ import {
 	computeBoxSize,
 	contentText,
 	halfLeading,
+	isReversed,
 	labelProps,
 	length,
 	listLayout,
 	modalPlacement,
+	isHidden,
 	opacityOf,
 	paintOf,
+	placement,
 	prop,
 	px,
 	resolveChildLayout,
 	resolveHostClassName,
+	shrinksText,
 	textPaint,
+	towardCenter,
+	tracksWidth,
 	transformText,
 	type Layout,
 	type PaintKind,
 	type ParentInfo,
 } from "../layout/layout";
-import { readTransform } from "../layout/transform";
+import { readTransform, STILL } from "../layout/transform";
 import {
 	accordionChange,
 	activate as runBehavior,
@@ -42,6 +49,7 @@ import {
 } from "./behaviors";
 import { parseBackdropBlur } from "./blur";
 import {
+	AnimatedPart,
 	decorateText,
 	DetailsContext,
 	makeEvent,
@@ -51,6 +59,8 @@ import {
 	type OptionData,
 } from "./controls";
 import { DocumentRegistry } from "./document";
+import { DrawnIcon } from "./drawnIcons";
+import { iconImageProps } from "./icons";
 import {
 	buildKeyframePlan,
 	computeStartingInitial,
@@ -61,22 +71,25 @@ import {
 	usePopoverAndExitLifecycle,
 } from "./elements/hooks";
 import {
-	AnimatedPart,
+	ShiftPart,
 	buildProgressDecoration,
 	buildRangeDecoration,
 	buildSelectContent,
 	buildSelectPopup,
-	buildStrokeDecoration,
+	buildStrokes,
 	buildTextBoxInner,
 	flexItem,
 	padding,
+	shiftPadding,
 	sizeConstraint,
 	wrapElementOutput,
 } from "./elements/parts";
-import { readAnimation, readTransitions, useAnimated, useKeyframes } from "./motion";
+import { firstLook, readAnimation, readTransitions, useAnimated, useKeyframes, type Recentred } from "./motion";
 import { anchorPlacement, closesDialog, invocation, pointPlacement } from "./popover";
 import {
 	AbsoluteLayer,
+	GradientFill,
+	UnderLayer,
 	NativeCorner,
 	parseBoxShadow,
 	parseLinearGradient,
@@ -167,11 +180,22 @@ interface Slot {
 export const DocumentContext = createContext<Document | undefined>(undefined);
 export const ParentContext = createContext<ParentInfo | undefined>(undefined);
 const SlotContext = createContext<Slot>({ index: 1, count: 1, order: 0 });
+interface Containing {
+	layer?: Frame;
+	/** Behind the content. Missing while it mounts, or when nothing `belongs` there. */
+	under?: Frame;
+	belongs: boolean;
+	/** The highest z-index of the positioned boxes in the flow. Absolute siblings below it go behind the content. */
+	raise: number;
+	owner: ParentInfo;
+	/** Tells the owner that a box belongs behind its content. A box inside a component is not found any other way. */
+	sink: (found: boolean) => void;
+}
 /**
  * Where position: absolute boxes go: the layer of the nearest positioned ancestor.
  * Undefined means there is none (they use the page overlay); { layer: undefined } means it is still mounting.
  */
-const AbsoluteContext = createContext<{ layer?: Frame } | undefined>(undefined);
+const AbsoluteContext = createContext<Containing | undefined>(undefined);
 /** Closes the <dialog> an element sits in (shadcn-html's data-dialog-close buttons). */
 const DialogContext = createContext<(() => void) | undefined>(undefined);
 /** Closes the popover an element sits in (a menu item that was picked). */
@@ -215,9 +239,16 @@ function withOverrides(given: Props, overrides: Overrides): Props {
 	return out as unknown as Props;
 }
 
+/** aria-selected={true} means "true", unlike a plain attribute such as disabled. */
+const isAria = (name: string) => name.sub(1, 5) === "aria-";
+
+/** data-on={true} is "true" as in React. A plain attribute such as disabled is only present. */
+const truth = (name: string) => (isAria(name) || name.sub(1, 5) === "data-" ? "true" : "");
+
 function readAttr(props: Props, name: string): string | undefined {
 	const v = (props as unknown as Record<string, unknown>)[name];
-	return v === undefined || v === false ? undefined : v === true ? "" : tostring(v);
+	if (v === undefined || (v === false && !isAria(name))) return undefined;
+	return v === true ? truth(name) : tostring(v);
 }
 
 function classSet(props: Props): Set<string> {
@@ -239,7 +270,8 @@ function attributesOf(props: Props): Map<string, string> {
 	for (const [key, value] of pairs(props as unknown as Record<string, unknown>)) {
 		if (!typeIs(key, "string") || NOT_ATTRIBUTES.has(key)) continue;
 		const name = (ATTRIBUTE_NAMES[key] as string | undefined) ?? key;
-		if (value === true) attrs.set(name, "");
+		if (value === true) attrs.set(name, truth(name));
+		else if (value === false && isAria(name)) attrs.set(name, "false");
 		else if (typeIs(value, "string")) attrs.set(name, value);
 		else if (typeIs(value, "number")) attrs.set(name, tostring(value));
 	}
@@ -400,7 +432,7 @@ function TextRun({ text, order }: { text: string; order: number }) {
 			BackgroundTransparency={1}
 			Size={new UDim2(fill ? 1 : 0, 0, 0, 0)}
 			AutomaticSize={fill ? Enum.AutomaticSize.Y : Enum.AutomaticSize.XY}
-			LayoutOrder={order}
+			LayoutOrder={parent.reverse === true ? -order : order}
 		>
 			{canShrink && label.TextTruncate === Enum.TextTruncate.AtEnd ? <uiflexitem FlexMode={Enum.UIFlexMode.Shrink} /> : undefined}
 		</textlabel>
@@ -464,7 +496,7 @@ function renderElement(given: Props) {
 	const classesRef = useRef(classesNow);
 	classesRef.current = classesNow;
 	const parentInfoRef = useRef<ParentInfo>();
-	const absCtxRef = useRef<{ layer?: Frame }>();
+	const absCtxRef = useRef<Containing>();
 	const handleRef = useRef<Handle>();
 	if (handleRef.current === undefined)
 		handleRef.current = {
@@ -510,15 +542,24 @@ function renderElement(given: Props) {
 	const [popupOpen, setPopupOpen] = useState(false);
 	const [host, setHost] = useState<GuiObject>();
 	const [layer, setLayer] = useState<Frame>();
+	const [under, setUnder] = useState<Frame>();
 	const lastValidNumber = useRef("");
-	const mounted = useRef(false);
 	const wasGroup = useRef(false);
+	// Decided once and kept, because adding a wrapper later would rebuild the element.
+	const [sunk, setSunk] = useState(false);
+	const shifts = useRef(false);
+	const wasButton = useRef(false);
+	// Whether a box of unknown size turned out too large to fade as a group.
+	const measuredLarge = useRef<boolean>();
+	/** What was measured before, applied while the element is away. Its class never changes on screen. */
+	const large = useRef<boolean>();
+	const scales = useRef(false);
+	const shownDisplay = useRef("inline");
 	const cursorIdRef = useRef<number>();
 	const randomNameRef = useRef<string>();
 	const set = (patch: Partial<UiState>) => setUi((s) => ({ ...s, ...patch }));
 
 	useEffect(() => {
-		mounted.current = true;
 		return () => {
 			if (cursorIdRef.current !== undefined) doc.cursor.leave(cursorIdRef.current);
 		};
@@ -677,32 +718,41 @@ function renderElement(given: Props) {
 			: makeEl(tag, props, parent.el, slot, disabled ? { ...ui, hover: false, active: false } : ui, live, classesNow);
 	const c = doc.engine.compute(el, parent.computed, pseudo !== undefined ? undefined : props.style);
 	const renderCount = useRef(0);
+	const decorative = attr("aria-hidden") === "true";
 	if (doc.previewSources !== undefined) renderCount.current++;
 	useEffect(() => {
 		if (doc.previewSources === undefined || host === undefined) return;
-		doc.previewElements.set(host, { tag, id: props.id, classes: rawClass, computed: c, renders: renderCount });
+		doc.previewElements.set(host, { tag, id: props.id, classes: rawClass, computed: c, renders: renderCount, hidden: decorative });
 		return () => { doc.previewElements.delete(host); };
-	}, [host, doc, tag, props.id, rawClass, c]);
-	const display = prop(c, "display") ?? "inline";
+	}, [host, doc, tag, props.id, rawClass, c, decorative]);
+	const styledDisplay = prop(c, "display") ?? "inline";
 	const tracksHover = pseudo === undefined && doc.engine.tracksState(el, "hover");
 	const tracksActive = pseudo === undefined && doc.engine.tracksState(el, "active");
 	const tracksFocus = pseudo === undefined && doc.engine.tracksState(el, "focus");
 	const pseudoText = pseudo !== undefined ? contentText(c, el) : undefined;
 	const position = prop(c, "position") ?? "static";
 	const absolute = position === "absolute" || position === "fixed";
-	const target = position === "fixed" || containing === undefined ? overlay : containing.layer;
+	const depth = parseNumber(prop(c, "z-index") ?? "") ?? 0;
+	const behind = containing?.belongs === true && (depth < 0 || (containing.owner === parent && depth < containing.raise));
+	const sinksIn = absolute && position !== "fixed" && depth < 0 && containing?.belongs === false ? containing.sink : undefined;
+	useEffect(() => sinksIn?.(true), [sinksIn]);
+	const target = position === "fixed" || containing === undefined ? overlay : behind ? containing.under : containing.layer;
 	const ctx: LenContext = { em: c.fontSize, rem: 16, vw: doc.viewport.X, vh: doc.viewport.Y };
 	const transitions = readTransitions(c);
 
-	const wantsHide = display === "none" || (pseudo !== undefined && pseudoText === undefined) || (absolute && target === undefined);
+	const wantsHide = styledDisplay === "none" || (pseudo !== undefined && pseudoText === undefined) || (absolute && target === undefined);
 	const allowDiscrete =
-		prop(c, "transition-behavior") === "allow-discrete" || (opens && transitions !== undefined && transitions.has("opacity"));
+		prop(c, "transition-behavior") === "allow-discrete" || transitions?.has("display") === true || (opens && transitions !== undefined && transitions.has("opacity"));
 	let exitDuration = 0;
 	if (allowDiscrete && transitions !== undefined) {
 		for (const [, tw] of transitions) exitDuration = math.max(exitDuration, tw.Time);
 		exitDuration = math.min(exitDuration, 0.35);
 	}
-	const exiting = useExitTransition(wantsHide, exitDuration, absolute && target === undefined);
+	const { exiting, shown } = useExitTransition(wantsHide, exitDuration, absolute && target === undefined);
+	// An element on its way out keeps the layout it had.
+	if (!wantsHide) shownDisplay.current = styledDisplay;
+	const display = exiting ? shownDisplay.current : styledDisplay;
+	const fadesOut = exiting && (transitions?.has("opacity") === true || transitions?.has("all") === true);
 	useSticky(host, !wantsHide && position === "sticky", px(c, "top", ctx), doc.scale);
 
 	const svgIconName = pseudo === undefined && tag === "svg" ? (readAttr(props, "data-icon") ?? readAttr(props, "aria-label")) : undefined;
@@ -731,8 +781,11 @@ function renderElement(given: Props) {
 	});
 
 	if (wantsHide && !exiting) {
-		useAnimated(undefined, {}, undefined, "none");
+		// The same hooks in the same order as an element that shows.
+		useEffect(() => undefined, [undefined, undefined]);
+		large.current = measuredLarge.current;
 		useKeyframes(undefined, undefined);
+		useAnimated(undefined, {}, undefined, "none");
 		useNativeShadows(undefined, undefined, undefined, 1);
 		return undefined;
 	}
@@ -765,13 +818,13 @@ function renderElement(given: Props) {
 		ownText = "";
 		textOnly = true;
 	} else if (native && isCheckable) {
-		// shortcut: a checkbox tick drawn with one-sided borders cannot be drawn in Roblox, so checkboxes keep a glyph.
-		const glyph = isSwitch || (appearanceNone && inputType === "radio") ? "" : inputType === "checkbox" ? "✓" : "●";
+		const glyph = isSwitch || inputType === "checkbox" || (appearanceNone && inputType === "radio") ? "" : "●";
 		ownText = checked ? glyph : "";
 		textOnly = true;
 	}
 
 	const pseudoNodes: React.Element[] = [];
+	let sinks = sunk;
 	const flowPseudo: Partial<Record<"before" | "after", React.Element>> = {};
 	if (native && doc.engine.mayHavePseudo(el) && !(isCheckable && inputType === "checkbox" && !isSwitch)) {
 		for (const which of ["before", "after"] as const) {
@@ -780,6 +833,7 @@ function renderElement(given: Props) {
 			if (text === undefined || prop(pc, "display") === "none") continue;
 			const node = <HtmlElement key={`::${which}`} __tag={tag} __pseudo={which} />;
 			const ppos = prop(pc, "position");
+			if ((parseNumber(prop(pc, "z-index") ?? "") ?? 0) < 0) sinks = true;
 			if (ppos === "absolute" || ppos === "fixed") pseudoNodes.push(node);
 			else if (textOnly) ownText = which === "before" ? text + ownText : ownText + text;
 			else flowPseudo[which] = node;
@@ -794,10 +848,11 @@ function renderElement(given: Props) {
 			: native && tag === "svg"
 				? (() => {
 						const r = doc.icons.resolve(attr("data-icon") ?? attr("aria-label"));
-						return r !== undefined ? { kind: r.kind, value: r.value, keepColor: false } : undefined;
+						return r !== undefined ? { ...r, keepColor: r.keepColor === true } : undefined;
 					})()
 				: undefined;
-	if (svgIcon?.kind === "glyph") {
+	const drawing = svgIcon?.kind === "glyph" ? doc.icons.drawing(attr("data-icon") ?? attr("aria-label")) : undefined;
+	if (svgIcon?.kind === "glyph" && drawing === undefined) {
 		ownText = svgIcon.value;
 		textOnly = true;
 	}
@@ -815,16 +870,20 @@ function renderElement(given: Props) {
 			props.onClick !== undefined ||
 			invokes ||
 			closes ||
-			scripted);
+			scripted ||
+			wasButton.current);
+	if (isButton) wasButton.current = true;
 
-	const opacity = exiting ? 0 : opacityOf(c);
-	const startC = !mounted.current && doc.engine.hasStartingStyles ? doc.engine.compute(el, parent.computed, props.style, true) : undefined;
+	const hidden = isHidden(c);
+	const inert = disabled || hidden;
+	const opacity = fadesOut || hidden ? 0 : opacityOf(c);
+	const startC = !shown && doc.engine.hasStartingStyles ? doc.engine.compute(el, parent.computed, props.style, true) : undefined;
 	const animation = readAnimation(c);
 	const stops = animation !== undefined ? doc.engine.keyframes(animation.name) : undefined;
-	let hasOpacityKeyframe = false;
-	if (stops !== undefined) for (const stop of stops) for (const d of stop.decls) if (d.prop === "opacity") hasOpacityKeyframe = true;
+	const changed = new Set<string>();
+	if (stops !== undefined) for (const stop of stops) for (const d of stop.decls) changed.add(d.prop);
 
-	const { cornerRadii, cornerRadius, clipsRound, className, hasText, overflow } = resolveHostClassName({
+	const { cornerRadii, cornerRadius, clipsRound, className, hasText, overflow, fades } = resolveHostClassName({
 		c,
 		el,
 		ctx,
@@ -834,17 +893,32 @@ function renderElement(given: Props) {
 		isButton,
 		textOnly,
 		svgImage: svgIcon?.kind === "image",
-		opacity,
+		// Hidden is inherited, so every part clears itself and no group is needed.
+		opacity: fadesOut ? 0 : opacityOf(c),
 		transitions,
 		startC,
-		hasOpacityKeyframe,
+		hasOpacityKeyframe: changed.has("opacity"),
 		host,
+		within: absolute ? target : undefined,
 		wasGroupRef: wasGroup,
+		large: large.current,
+		parentWidth: parent.pxWidth,
 	});
+	useEffect(() => {
+		if (!fades || host === undefined) return;
+		const read = () => {
+			const { X: x, Y: y } = host.AbsoluteSize;
+			if (x > 0 && y > 0) measuredLarge.current = math.max(x, y) > 900;
+		};
+		read();
+		const connection = host.GetPropertyChangedSignal("AbsoluteSize").Connect(read);
+		return () => connection.Disconnect();
+	}, [fades, host]);
 
-	const anchor = isPopover && open && props.id !== undefined ? doc.invokers.get(props.id) : undefined;
-	const point = isPopover && open && props.id !== undefined ? doc.points.get(props.id) : undefined;
-	const modal = native && modalNow && open && overlay !== undefined;
+	const onScreen = open || exiting;
+	const anchor = isPopover && onScreen && props.id !== undefined ? doc.invokers.get(props.id) : undefined;
+	const point = isPopover && onScreen && props.id !== undefined ? doc.points.get(props.id) : undefined;
+	const modal = native && modalNow && onScreen && overlay !== undefined;
 	const place = modal
 		? modalPlacement(c, readTransform(c, ctx))
 		: point !== undefined && overlay !== undefined && absolute
@@ -880,7 +954,7 @@ function renderElement(given: Props) {
 		},
 	});
 
-	const { width, height, autoX, autoY, stretchedInAutoWidth } = computeBoxSize({
+	let { width, height, autoX, autoY, stretchedInAutoWidth, aspect } = computeBoxSize({
 		c,
 		parent,
 		ctx,
@@ -891,7 +965,16 @@ function renderElement(given: Props) {
 		modal,
 		anchor,
 		docScale: doc.scale,
+		index: slot.index,
 	});
+	// An icon without a size is as large as the text around it.
+	const iconBox = svgIcon?.kind === "glyph" || (isCheckable && inputType === "checkbox");
+	const iconSize = iconBox ? math.min(width.Offset > 0 ? width.Offset : math.huge, height.Offset > 0 ? height.Offset : math.huge) : 0;
+	const iconPx = iconSize < math.huge ? iconSize : c.fontSize;
+	if (drawing !== undefined) {
+		if (autoX) [width, autoX] = [new UDim(0, iconPx), false];
+		if (autoY) [height, autoY] = [new UDim(0, iconPx), false];
+	}
 
 	const background = colorOf(c, "background-color");
 	const currentColor = colorOf(c, "color");
@@ -903,7 +986,7 @@ function renderElement(given: Props) {
 	const drops = shadows !== undefined && shadows.drops.size() > 0 ? shadows.drops : undefined;
 	const insets = shadows !== undefined && shadows.insets.size() > 0 ? shadows.insets : undefined;
 	const textShadows = hasText ? parseTextShadow(prop(c, "text-shadow"), ctx, currentColor) : undefined;
-	const bgGradient = parseLinearGradient(prop(c, "background-image"), currentColor, kind.group ? 1 : opacity);
+	const bgGradient = parseLinearGradient(prop(c, "background-image"), currentColor, kind.group ? 1 : opacity, ctx);
 	const accent = colorOf(c, "accent-color")?.[0] ?? Color3.fromRGB(0, 117, 255);
 	const leading = hasText && ownText !== "" && !isCheckable && svgIcon === undefined ? halfLeading(c) : 0;
 	const margins =
@@ -913,7 +996,7 @@ function renderElement(given: Props) {
 	const zIndex = parseNumber(prop(c, "z-index") ?? "");
 	const positioned = position !== "static";
 	const cursorName = rawCursor ?? (disabled ? "not-allowed" : isButton ? "pointer" : isTextBox ? "text" : "auto");
-	const pointerNone = prop(c, "pointer-events") === "none";
+	const pointerNone = hidden || prop(c, "pointer-events") === "none";
 	const overflowX = prop(c, "overflow-x") ?? prop(c, "overflow");
 	const clipsAny =
 		prop(c, "overflow") === "hidden" ||
@@ -924,6 +1007,9 @@ function renderElement(given: Props) {
 		prop(c, "overflow-y") === "hidden" ||
 		prop(c, "overflow-y") === "clip";
 
+	// Equal fixed columns wrap where the container ends, so it has to end after the last of them.
+	const tracks = tracksWidth(c, grid, gridGapNow ?? 0);
+	if (tracks !== undefined && autoX) [width, autoX] = [new UDim(0, tracks + pad[1] + pad[3]), false];
 	const pxWidthNow = !autoX && width.Scale === 0 && width.Offset > 0 ? width.Offset : undefined;
 	const ownMinW = px(c, "min-width", ctx);
 	const effectiveMinW = ownMinW > 0 ? ownMinW : (parent.minInnerWidth ?? 0);
@@ -931,11 +1017,13 @@ function renderElement(given: Props) {
 	const fillCrossMenu = autoX && effectiveMinW > 0;
 	const clipRadiusNow =
 		!clipsRound && (overflow === "hidden" || overflow === "clip") && cornerRadius !== undefined ? cornerRadius : undefined;
+	const reverse = isReversed(c);
 	const prevInfo = parentInfoRef.current;
 	const info: ParentInfo =
 		prevInfo !== undefined &&
 		prevInfo.computed === c &&
 		prevInfo.layout === layout &&
+		prevInfo.reverse === reverse &&
 		prevInfo.stretch === stretchNow &&
 		prevInfo.autoWidth === autoX &&
 		prevInfo.autoHeight === autoY &&
@@ -944,12 +1032,14 @@ function renderElement(given: Props) {
 		prevInfo.clipRadius === clipRadiusNow &&
 		prevInfo.gridGap === gridGapNow &&
 		prevInfo.grid?.columns === grid?.columns &&
-		prevInfo.grid?.uniform === grid?.uniform
+		prevInfo.grid?.uniform === grid?.uniform &&
+		prevInfo.grid?.px?.join() === grid?.px?.join()
 			? prevInfo
 			: (parentInfoRef.current = {
 					el,
 					computed: c,
 					layout,
+					reverse,
 					stretch: stretchNow,
 					autoWidth: autoX,
 					autoHeight: autoY,
@@ -973,22 +1063,56 @@ function renderElement(given: Props) {
 	const layered = needsPosLayer || sideLines || hasDrops || hasInsets || hasMixedCorners;
 	const externalLayer = layered && autoAny && !modal && !absolute && !(textOnly && !sideLines);
 	const internalLayer = layered && !externalLayer;
+	const hasFlowFrame = internalLayer && !textOnly && !isTextBox;
+	// Absolute boxes with a lower z-index than the content go behind it.
+	let raise = 0;
+	if (positioned && !textOnly)
+		for (const child of children) {
+			if (!isHtmlChild(child)) continue;
+			const style = doc.engine.compute(makeEl(child.props.__tag, child.props, el, { index: 1, count: 1, order: 0 }, IDLE), c, child.props.style);
+			const where = prop(style, "position");
+			const level = parseNumber(prop(style, "z-index") ?? "") ?? 0;
+			if (where === "relative" || where === "sticky") raise = math.max(raise, level);
+			else if (where === "absolute" && level < 0) sinks = true;
+		}
+	const besideContent = externalLayer && !textOnly && bgGradient === undefined;
+	const belongs = (raise > 0 || sinks) && (hasFlowFrame || besideContent);
+	if (belongs && !hasFlowFrame) kind.backless = true;
+	const stackOrder = zIndex !== undefined ? math.clamp(math.floor(zIndex) + 1, 1, 1000) : 1;
 	const externalGrad = bgGradient !== undefined && hasText && !modal && !absolute;
-	const wrapped = !modal && !absolute && (hasMargin || externalLayer || externalGrad);
+	const transform = readTransform(c, ctx);
+	// A list places its children, so an element in it moves through the padding of a wrapper instead.
+	const moves =
+		transitions?.has("transform") === true || transitions?.has("translate") === true || changed.has("transform") || changed.has("translate");
+	const offCentre = transform.x.px !== 0 || transform.y.px !== 0 || transform.x.pct !== 0 || transform.y.pct !== 0;
+	// A press or a new class may not rebuild the element, so a rule that could move it counts before it applies.
+	if (!modal && !absolute && position !== "sticky" && tag !== "svg" && (moves || offCentre || doc.engine.mayMove(el, position === "relative"))) shifts.current = true;
+	const shifted = shifts.current && !modal && !absolute;
+	const wrapped = !modal && !absolute && (hasMargin || externalLayer || externalGrad || shifted);
+	const shrinks = hasText && autoX && !wrapped && shrinksText(c, parent);
+	// A height that follows the width comes from a constraint, so what is around the element sizes to it.
+	const hugsY = autoY || aspect !== undefined;
 
 	const cssOrderRaw = prop(c, "order");
 	const cssOrder = cssOrderRaw !== undefined ? parseNumber(cssOrderRaw) : undefined;
-	const effectiveOrder = cssOrder !== undefined ? math.floor(cssOrder) : slot.order;
+	const effectiveOrder = (cssOrder !== undefined ? math.floor(cssOrder) : slot.order) * (parent.reverse === true ? -1 : 1);
+
+	const scalesNow = transform.scale !== 1 || changed.has("transform") || changed.has("scale");
+	const canScale = transitions?.has("transform") === true || transitions?.has("scale") === true || transitions?.has("all") === true;
+	const resizes = transitions?.has("width") === true || transitions?.has("height") === true || changed.has("width") || changed.has("height");
+	if (absolute && !modal && place === undefined && !resizes && (scalesNow || canScale || (startC !== undefined && readTransform(startC, ctx).scale !== 1)))
+		kind.grows = { x: autoX ? undefined : width, y: autoY ? undefined : height };
 
 	// 5. Build Roblox instance props, motion hooks, decorations, children, and wrapper.
 	const instanceProps: Record<string, unknown> = {
-		Size: wrapped ? new UDim2(autoX ? 0 : 1, 0, autoY ? 0 : 1, 0) : new UDim2(width, height),
+		Size: wrapped ? new UDim2(new UDim(autoX ? 0 : 1, 0), aspect !== undefined ? height : new UDim(autoY ? 0 : 1, 0)) : new UDim2(width, height),
 		AutomaticSize: automatic(autoX, autoY),
 		BorderSizePixel: 0,
 		ClipsDescendants: clipsAny,
-		Visible: prop(c, "visibility") !== "hidden",
+		// A list drops an invisible child, but a hidden element keeps its place.
+		Visible: !(hidden && (absolute || modal)),
 		LayoutOrder: wrapped ? 0 : effectiveOrder,
-		ZIndex: zIndex !== undefined ? math.clamp(math.floor(zIndex) + 1, 1, 1000) : 1,
+		ZIndex: wrapped ? 1 : stackOrder,
 		ref: setHost,
 		Event: {
 			MouseEnter: (rbx: GuiObject) => {
@@ -1030,16 +1154,17 @@ function renderElement(given: Props) {
 			ScrollingDirection: Enum.ScrollingDirection.Y,
 			ScrollBarThickness: 4,
 			ScrollBarImageColor3: colorOf(c, "color")?.[0] ?? new Color3(0.5, 0.5, 0.5),
-			ScrollBarImageTransparency: 0.72,
+			ScrollBarImageTransparency: hidden ? 1 : 0.72,
 			VerticalScrollBarInset: Enum.ScrollBarInset.ScrollBar,
 		});
 	}
 	if (modal || isRange) assignProps(instanceProps, { Active: true });
 	if (hasText) {
-		const constrained = !autoX || length(c, "max-width", ctx)?.pct === 0;
+		const constrained = !autoX || shrinks || length(c, "max-width", ctx)?.pct === 0;
 		const pushRight = parent.layout === "row" && prop(c, "margin-left") === "auto";
 		const align = isCheckable || svgIcon !== undefined ? Enum.TextXAlignment.Center : pushRight ? Enum.TextXAlignment.Right : undefined;
 		assignProps(instanceProps, labelProps(c, doc, constrained, display, align));
+		if (svgIcon?.kind === "glyph") instanceProps.TextSize = iconPx;
 	}
 	assignProps(instanceProps, paintOf(c, kind));
 	if (bgGradient !== undefined && !exiting) {
@@ -1050,7 +1175,7 @@ function renderElement(given: Props) {
 			instanceProps.BackgroundTransparency = 0;
 		}
 	}
-	if (exiting) {
+	if (fadesOut) {
 		if (kind.group) instanceProps.GroupTransparency = 1;
 		else {
 			instanceProps.BackgroundTransparency = 1;
@@ -1062,10 +1187,10 @@ function renderElement(given: Props) {
 		assignProps(instanceProps, { Text: shown, RichText: rich });
 	}
 	if (className === "TextButton") {
-		assignProps(instanceProps, { AutoButtonColor: false, Active: !disabled, Selectable: !disabled });
+		assignProps(instanceProps, { AutoButtonColor: false, Active: !disabled && !pointerNone, Selectable: !disabled && !pointerNone });
 		assignProps(instanceProps.Event as Record<string, unknown>, {
 			Activated: () => {
-				if (disabled) return;
+				if (disabled || pointerNone) return;
 				if (tag === "select") setPopupOpen(!popupOpen);
 				else if (tag === "summary" && toggleDetails !== undefined) toggleDetails();
 				else if (labelFor !== undefined) doc.controls.get(labelFor)?.();
@@ -1096,7 +1221,7 @@ function renderElement(given: Props) {
 		assignProps(instanceProps.Event as Record<string, unknown>, {
 			InputBegan: (_: GuiObject, input: InputObject) => {
 				const t = input.UserInputType;
-				if (!disabled && (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch)) {
+				if (!inert && (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch)) {
 					const box = textBoxRef.current;
 					if (box && !box.IsFocused()) box.CaptureFocus();
 				}
@@ -1105,9 +1230,8 @@ function renderElement(given: Props) {
 		});
 	} else if (className === "ImageLabel") {
 		const fit = prop(c, "object-fit");
-		const resolvedImage = svgIcon?.kind === "image" ? svgIcon.value : doc.icons.resolveUrl(props.src);
 		assignProps(instanceProps, {
-			Image: resolvedImage,
+			...(svgIcon?.kind === "image" ? iconImageProps(svgIcon) : { Image: doc.icons.resolveUrl(props.src) }),
 			ImageColor3: svgIcon?.kind === "image" && !svgIcon.keepColor ? (currentColor?.[0] ?? new Color3(1, 1, 1)) : new Color3(1, 1, 1),
 			ScaleType:
 				fit === "cover"
@@ -1118,6 +1242,15 @@ function renderElement(given: Props) {
 		});
 	}
 
+	// The size animates too, except where a wrapper or the content decides it.
+	const read = (style: Computed) => {
+		const values = paintOf(style, kind);
+		const w = !autoX && !wrapped ? length(style, "width", ctx) : undefined;
+		const h = !autoY && !wrapped ? length(style, "height", ctx) : undefined;
+		if (w !== undefined || h !== undefined)
+			values.Size = new UDim2(w !== undefined && !parent.autoWidth ? new UDim(w.pct, w.px) : width, h !== undefined && !parent.autoHeight ? new UDim(h.pct, h.px) : height);
+		return values;
+	};
 	const { run, owned } = buildKeyframePlan({
 		animation,
 		stops,
@@ -1125,38 +1258,73 @@ function renderElement(given: Props) {
 		el,
 		parentComputed: parent.computed,
 		style: props.style,
-		kind,
+		read,
 		engine: doc.engine,
 	});
-	const initial = computeStartingInitial(startC, kind, instanceProps);
+	const initial = computeStartingInitial(startC, read, instanceProps);
 	const animIdentity = `${className}|${tag}|${wrapped ? "w" : "u"}|${autoX ? "ax" : "fx"}|${autoY ? "ay" : "fy"}`;
-	useAnimated(host, instanceProps, transitions, animIdentity, initial, owned);
-	useKeyframes(host, run);
+	let still: UDim2 | undefined;
+	let recentred: Recentred | undefined;
+	if (kind.absolute && place === undefined) {
+		const [position, anchorPoint] = placement(c, STILL);
+		still = position;
+		const [by, anchor] = towardCenter(anchorPoint, kind.grows);
+		recentred = { position: by, anchor };
+	}
+	const released = useKeyframes(host, run);
+	useAnimated(host, instanceProps, transitions, animIdentity, firstLook(run, initial), released ? undefined : owned, still, recentred);
 	const nativeBoxShadows: ShadowSpec[] | undefined =
 		nativeShadowOk && (drops !== undefined || insets !== undefined) ? [...(drops ?? []), ...(insets ?? [])] : undefined;
 	useNativeShadows(host, nativeBoxShadows, nativeShadowOk ? textShadows : undefined, kind.group ? 1 : opacity);
 
+	// The scale and the shift play the same transitions and keyframes as the element, on instances of their own.
+	const partMotion = (read: (style: Computed) => Record<string, unknown>) => ({
+		transitions,
+		values: read(c),
+		initial: startC !== undefined ? read(startC) : undefined,
+		run: stops !== undefined ? buildKeyframePlan({ animation, stops, c, el, parentComputed: parent.computed, style: props.style, read, engine: doc.engine }).run : undefined,
+	});
+	const groupFade = () => partMotion((style) => ({ GroupTransparency: 1 - (fadesOut || isHidden(style) ? 0 : opacityOf(style)) }));
+	const scaleOf = (style: Computed) => ({ Scale: readTransform(style, ctx).scale });
+	const scale = partMotion(scaleOf);
+	// A scale that first appears on hover or press grows from the normal size.
+	if (shown && !scales.current) scale.initial = { Scale: 1 };
+	const scaleNode =
+		(absolute && transitions !== undefined) || scalesNow || scales.current || (startC !== undefined && scaleOf(startC).Scale !== 1) ? (
+			<AnimatedPart key="scale" className="UIScale" {...scale} />
+		) : undefined;
+	if (scaleNode !== undefined) scales.current = true;
+	const shiftNode = shifted ? (
+		<ShiftPart
+			key="shift"
+			host={host}
+			measured={(autoX && transform.x.pct !== 0) || (hugsY && transform.y.pct !== 0)}
+			motion={() => partMotion((style) => shiftPadding(readTransform(style, ctx), host, doc.scale, autoX, hugsY))}
+		/>
+	) : undefined;
+
 	const decorations: React.Element[] = [];
 	if (bgGradient !== undefined && !hasText) {
 		decorations.push(
-			<uigradient key="bg-gradient" Color={bgGradient.color} Transparency={bgGradient.transparency} Rotation={bgGradient.rotation} />,
+			<GradientFill key="bg-gradient" host={host} scale={doc.scale} gradient={bgGradient} />,
 		);
 	}
-	const contentPadding = padding(pad[0], pad[1], pad[2], pad[3]);
-	const flowFrame = internalLayer && !textOnly && !isTextBox;
+	const contentPadding = padding(pad[0], tracks !== undefined ? new UDim(1, -tracks - pad[3]) : pad[1], pad[2], pad[3]);
+	// A button cannot fade as a group, so its content does.
+	const fadesContent = className === "TextButton" && !textOnly && wasGroup.current && children.size() > 0;
+	const flowFrame = hasFlowFrame || fadesContent;
 	const effectiveCorner =
-		cornerRadius ?? (parent.clipRadius !== undefined && background !== undefined && background[1] > 0 ? parent.clipRadius : undefined);
-	const strokeNode = buildStrokeDecoration({ focusRing, stroke, strokeColor, transitions, opacity, isGroup: kind.group });
+		cornerRadius ?? (parent.clipRadius !== undefined && prop(c, "border-radius") === undefined && background !== undefined && background[1] > 0 ? parent.clipRadius : undefined);
+	const strokes = buildStrokes({ focusRing, stroke, strokeColor, transitions, opacity, isGroup: kind.group });
 	const extraMinW = stretchedInAutoWidth && parent.minInnerWidth !== undefined && parent.minInnerWidth > 0 ? parent.minInnerWidth : 0;
 	for (const d of [
 		flowFrame ? undefined : contentPadding,
 		effectiveCorner !== undefined ? <NativeCorner effectiveCorner={effectiveCorner} cornerRadii={cornerRadii} /> : undefined,
-		strokeNode,
-		(absolute && transitions !== undefined) || readTransform(c, ctx).scale !== 1 ? (
-			<AnimatedPart className="UIScale" transitions={transitions} values={{ Scale: readTransform(c, ctx).scale }} />
-		) : undefined,
+		...strokes,
+		scaleNode,
+		aspect !== undefined ? <uiaspectratioconstraint key="aspect" AspectRatio={aspect} /> : undefined,
 		sizeConstraint(c, ctx, extraMinW),
-		hasMargin || externalLayer || modal || absolute ? undefined : flexItem(c, parent, slot.index),
+		hasMargin || externalLayer || modal || absolute ? undefined : flexItem(c, parent, slot.index, shrinks),
 	])
 		if (d !== undefined) decorations.push(d);
 
@@ -1175,7 +1343,7 @@ function renderElement(given: Props) {
 				background,
 				value,
 				placeholder: props.placeholder,
-				disabled,
+				disabled: inert,
 				readonly: props.readonly === true || props.readOnly === true,
 				min: props.min,
 				max: props.max,
@@ -1203,7 +1371,7 @@ function renderElement(given: Props) {
 				host,
 				appearanceNone,
 				accent,
-				disabled,
+				disabled: inert,
 				min: props.min,
 				max: props.max,
 				step: props.step,
@@ -1230,6 +1398,12 @@ function renderElement(given: Props) {
 		);
 	}
 
+	const drawn = drawing ?? (native && isCheckable && inputType === "checkbox" && !isSwitch && checked ? "check" : undefined);
+	if (drawn !== undefined) {
+		const [tint, alpha] = currentColor ?? [new Color3(), 1];
+		decorations.push(<DrawnIcon key="icon" name={drawn} size={iconPx} scale={doc.scale} color={[tint, alpha * (kind.group ? 1 : opacity)]} />);
+	}
+
 	let content: React.Element[] = [];
 	if (!textOnly) {
 		content = renderChildren(shownChildren, (text, order) => <TextRun key={`text-${order}`} text={text} order={order} />);
@@ -1250,7 +1424,7 @@ function renderElement(given: Props) {
 	for (const node of pseudoNodes) content.push(node);
 	const flowCount = content.size() - pseudoNodes.size();
 	const listLayoutNode =
-		!textOnly && flowCount > 0 ? <uilistlayout SortOrder={Enum.SortOrder.LayoutOrder} {...listLayout(layout, c, ctx, grid, fillCrossMenu)} /> : undefined;
+		!textOnly && flowCount > 0 ? <uilistlayout key="layout" SortOrder={Enum.SortOrder.LayoutOrder} {...listLayout(layout, c, ctx, grid, fillCrossMenu)} /> : undefined;
 
 	let tree: React.Element | undefined;
 	if (content.size() > 0) {
@@ -1260,27 +1434,47 @@ function renderElement(given: Props) {
 		if (native && tag === "dialog") inner = <DialogContext.Provider value={closeSelfRef.current}>{inner}</DialogContext.Provider>;
 		if (native && tag === "details") inner = <DetailsContext.Provider value={toggleSelfRef.current}>{inner}</DetailsContext.Provider>;
 		else if (toggleDetails !== undefined) inner = <DetailsContext.Provider value={undefined}>{inner}</DetailsContext.Provider>;
-		tree = <ParentContext.Provider value={info}>{inner}</ParentContext.Provider>;
+		tree = <ParentContext.Provider key="tree" value={info}>{inner}</ParentContext.Provider>;
 		if (positioned || hasAbsPseudo) {
 			const prevAbs = absCtxRef.current;
-			const absCtx = prevAbs !== undefined && prevAbs.layer === layer ? prevAbs : (absCtxRef.current = { layer });
-			tree = <AbsoluteContext.Provider value={absCtx}>{tree}</AbsoluteContext.Provider>;
+			const same =
+				prevAbs !== undefined &&
+				prevAbs.layer === layer &&
+				prevAbs.under === under &&
+				prevAbs.belongs === belongs &&
+				prevAbs.raise === raise &&
+				prevAbs.owner === info;
+			const absCtx = same ? prevAbs : (absCtxRef.current = { layer, under, belongs, raise, owner: info, sink: setSunk });
+			tree = <AbsoluteContext.Provider key="tree" value={absCtx}>{tree}</AbsoluteContext.Provider>;
 		}
 	}
 
 	if (flowFrame) {
 		const flowAutoY = autoY || className === "ScrollingFrame";
+		const flow = {
+			BackgroundTransparency: 1,
+			Size: new UDim2(autoX ? 0 : 1, 0, flowAutoY ? 0 : 1, 0),
+			AutomaticSize: automatic(autoX, flowAutoY),
+		};
 		decorations.push(
-			<frame
-				key="flow"
-				BackgroundTransparency={1}
-				Size={new UDim2(autoX ? 0 : 1, 0, flowAutoY ? 0 : 1, 0)}
-				AutomaticSize={automatic(autoX, flowAutoY)}
-			>
-				{contentPadding}
-				{listLayoutNode}
-				{tree}
-			</frame>,
+			fadesContent ? (
+				<AnimatedPart
+					key="flow"
+					className="CanvasGroup"
+					{...groupFade()}
+					values={{ ...flow, GroupTransparency: 1 - opacity }}
+				>
+					{contentPadding}
+					{listLayoutNode}
+					{tree}
+				</AnimatedPart>
+			) : (
+				<frame key="flow" {...flow}>
+					{contentPadding}
+					{listLayoutNode}
+					{tree}
+				</frame>
+			),
 		);
 	} else {
 		if (listLayoutNode !== undefined) decorations.push(listLayoutNode);
@@ -1291,10 +1485,11 @@ function renderElement(given: Props) {
 		<AbsoluteLayer
 			key="visual-layer"
 			host={host}
+			inside={internalLayer}
 			autoX={autoX}
 			autoY={autoY}
 			scale={doc.scale}
-			inset={flowFrame ? [0, 0, 0, 0] : pad}
+			inset={flowFrame || externalLayer ? [0, 0, 0, 0] : pad}
 			uniform={uniform}
 			sideWidths={sideWidths}
 			sideColors={sideColors}
@@ -1306,9 +1501,24 @@ function renderElement(given: Props) {
 			cornerRadius={cornerRadius}
 			cornerRadii={hasMixedCorners ? cornerRadii : undefined}
 			fillColor={background}
+			fade={kind.group && externalLayer ? groupFade() : undefined}
 			zIndex={externalLayer && !sideLines && (el.classes.has("step") || el.classes.has("timeline-item")) ? 0 : 2}
 		/>
 	) : undefined;
+	const underNode = belongs ? (
+		<UnderLayer
+			key="under"
+			host={host}
+			auto={autoX || autoY}
+			inside={hasFlowFrame}
+			scale={doc.scale}
+			setLayer={setUnder}
+			clips={!hasFlowFrame && clipsAny}
+			motion={hasFlowFrame ? undefined : partMotion((style) => paintOf(style, { ...kind, backless: false }))}
+			radius={hasFlowFrame ? undefined : cornerRadius}
+		/>
+	) : undefined;
+	if (hasFlowFrame && underNode !== undefined) decorations.push(underNode);
 	if (internalLayer && layerNode !== undefined) decorations.push(layerNode);
 
 	if (native && tag === "select") {
@@ -1356,14 +1566,19 @@ function renderElement(given: Props) {
 		externalGrad,
 		bgGradient,
 		exiting,
+		entering: !shown,
 		host,
 		autoX,
-		autoY,
+		autoY: hugsY,
 		width,
 		height,
 		effectiveOrder,
 		effectiveCorner,
 		cornerRadii,
 		layerNode,
+		underNode: hasFlowFrame ? undefined : underNode,
+		shift: shiftNode,
+		zIndex: stackOrder,
+		limits: sizeConstraint(c, ctx, extraMinW, [margins[1] + margins[3], margins[0] + margins[2]]),
 	});
 }

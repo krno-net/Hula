@@ -496,7 +496,7 @@ export class TextBox extends TextLabel {
 	MultiLine = false;
 	CursorPosition = 1;
 	SelectionStart = -1;
-	private _focused = false;
+	static focused: TextBox | undefined;
 
 	readonly Focused = new RBXScriptSignal<[]>();
 	readonly FocusLost = new RBXScriptSignal<[boolean, InputObject | undefined]>();
@@ -507,26 +507,34 @@ export class TextBox extends TextLabel {
 		this.Selectable = true;
 	}
 
+	override Destroy(): void {
+		if (this.IsFocused()) TextBox.focused = undefined;
+		super.Destroy();
+	}
+
 	IsFocused(): boolean {
-		return this._focused;
+		return TextBox.focused === this;
 	}
 
 	CaptureFocus(): void {
-		if (this._focused) return;
-		this._focused = true;
+		if (this.IsFocused()) return;
+		TextBox.focused?.ReleaseFocus();
+		TextBox.focused = this;
 		if (this.ClearTextOnFocus) this.Text = "";
 		this.Focused.Fire();
 	}
 
 	ReleaseFocus(submitted = false, input?: InputObject): void {
-		if (!this._focused) return;
-		this._focused = false;
+		if (!this.IsFocused()) return;
+		TextBox.focused = undefined;
 		this.FocusLost.Fire(submitted, input);
 	}
 }
 
 export class ImageLabel extends GuiObject {
 	Image = "";
+	ImageRectOffset = new Vector2(0, 0);
+	ImageRectSize = new Vector2(0, 0);
 	ImageColor3 = new Color3(1, 1, 1);
 	ImageTransparency = 0;
 	ScaleType: EnumItem = Enum.ScaleType.Stretch;
@@ -603,6 +611,8 @@ export class UIStroke extends Instance {
 	Transparency = 0;
 	ApplyStrokeMode: EnumItem = Enum.ApplyStrokeMode.Contextual;
 	BorderStrokePosition: EnumItem = Enum.BorderStrokePosition.Outer;
+	BorderOffset = new UDim(0, 0);
+	ZIndex = 1;
 	LineJoinMode: EnumItem = Enum.LineJoinMode.Round;
 	Enabled = true;
 
@@ -642,12 +652,36 @@ export class UIGradient extends Instance {
 	Color: unknown;
 	Transparency: unknown;
 	Rotation = 0;
+	Scale = 1;
 	Offset = new Vector2(0, 0);
 	Enabled = true;
 
 	constructor(name?: string) {
 		super("UIGradient", name);
 	}
+}
+
+class UIShadow extends Instance {
+	BlurRadius = new UDim(0, 0);
+	Color = new Color3(0, 0, 0);
+	Enabled = true;
+	Inset = false;
+	Offset = new UDim2(0, 0, 0, 0);
+	ShowBehindParent = false;
+	Spread = new UDim2(0, 0, 0, 0);
+	Transparency = 0;
+
+	constructor() {
+		super("UIShadow");
+	}
+}
+
+// Off by default so layout tests keep covering Hula's fallback for clients without these.
+let nativeEffects = false;
+
+/** Offer UIShadow and per-corner UICorner radii, as current Studio does. */
+export function setNativeEffects(value: boolean): void {
+	nativeEffects = value;
 }
 
 const INSTANCE_FACTORIES: Record<string, () => Instance> = {
@@ -676,6 +710,11 @@ const INSTANCE_FACTORIES: Record<string, () => Instance> = {
 /** Creates a Roblox Instance by PascalCase or lowercase JSX intrinsic tag name. */
 export function createRobloxInstance(className: string): Instance {
 	const key = className.toLowerCase();
+	if (nativeEffects && key === "uishadow") return new UIShadow();
+	if (nativeEffects && key === "uicorner") {
+		const radii = { TopLeftRadius: null, TopRightRadius: null, BottomRightRadius: null, BottomLeftRadius: null };
+		return Object.assign(new UICorner(), radii);
+	}
 	if (Object.hasOwn(INSTANCE_FACTORIES, key)) return INSTANCE_FACTORIES[key]();
 	return new Instance(className);
 }

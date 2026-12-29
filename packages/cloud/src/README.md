@@ -1,6 +1,6 @@
 # Cloud server
 
-[server.ts](server.ts) starts the loopback listener. [context.ts](context.ts) owns shared server state. See the [package guide](../README.md) for the routes and configuration.
+[server.ts](server.ts) starts the loopback listener. It validates the public HTTPS origin before routing requests in reverse proxy mode. [context.ts](context.ts) owns shared server state. See the [package guide](../README.md) for the routes and configuration.
 
 ## Requests and snapshots
 

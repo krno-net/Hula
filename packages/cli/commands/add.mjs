@@ -2,15 +2,22 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-// The registry is shadcn-html's own CSS (see registry/SOURCE and registry/LICENSE-shadcn-html), plus React
-// components (registry/ui) for the parts shadcn-html builds with a script that creates elements: toast, combobox...
-// Each item maps to its files: { css, tsx }.
+// Pair matching styles and components, and offer each icon set as "icons/<prefix>". Documentation never becomes an installable item.
 function registryItems(registry) {
 	const items = new Map([["theme", { css: join(registry, "theme.css") }]]);
-	for (const f of readdirSync(join(registry, "components"))) items.set(f.replace(/\.css$/, ""), { css: join(registry, "components", f) });
+	for (const f of readdirSync(join(registry, "components"))) {
+		if (f.endsWith(".css")) items.set(f.slice(0, -4), { css: join(registry, "components", f) });
+	}
 	for (const f of readdirSync(join(registry, "ui"))) {
-		const name = f.replace(/\.tsx$/, "");
+		if (!f.endsWith(".tsx")) continue;
+		const name = f.slice(0, -4);
 		items.set(name, { ...(items.get(name) ?? {}), tsx: join(registry, "ui", f) });
+	}
+	const icons = join(registry, "icons");
+	if (existsSync(icons)) {
+		for (const f of readdirSync(icons, { withFileTypes: true })) {
+			if (f.isDirectory()) items.set(`icons/${f.name}`, { icons: join(icons, f.name) });
+		}
 	}
 	return items;
 }
@@ -27,7 +34,7 @@ function copy(from, dest, overwrite) {
 
 export function add(registry, args, readConfig) {
 	const items = registryItems(registry);
-	const names = args.includes("--all") ? [...items.keys()] : args.filter((arg) => !arg.startsWith("--"));
+	const names = args.includes("--all") ? [...items.keys()].filter((name) => !items.get(name).icons) : args.filter((arg) => !arg.startsWith("--"));
 	const overwrite = args.includes("--overwrite");
 	const available = [...items.keys()].join(", ");
 	if (names.length === 0) throw new Error(`name what to add. Available: ${available}`);
@@ -41,5 +48,6 @@ export function add(registry, args, readConfig) {
 		const item = items.get(name);
 		if (item.css) copy(item.css, name === "theme" ? join(styles, "theme.css") : join(styles, "components", `${name}.css`), overwrite);
 		if (item.tsx) copy(item.tsx, join(ui, `${name}.tsx`), overwrite);
+		if (item.icons) for (const f of readdirSync(item.icons)) copy(join(item.icons, f), join(ui, name, f), overwrite);
 	}
 }

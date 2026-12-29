@@ -8,7 +8,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 [![Node.js 20 or newer](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](#prerequisites)
 [![roblox-ts 3.0](https://img.shields.io/badge/roblox--ts-3.0-e2231a)](https://roblox-ts.com)
-[![MCP: 16 tools](https://img.shields.io/badge/MCP-16_tools-7c3aed)](docs/AGENT_UPDATE.md#connect-an-mcp-client)
+[![MCP: 23 tools](https://img.shields.io/badge/MCP-23_tools-7c3aed)](docs/AGENT_UPDATE.md#connect-an-mcp-client)
 [![Roblox Studio plugin](https://img.shields.io/badge/Roblox_Studio-plugin-7c3aed)](docs/STUDIO_PREVIEW.md)
 [![Discord members](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2Fkrno%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&suffix=%20members&label=Discord&logo=discord&logoColor=white&color=5865F2&cacheSeconds=3600)](https://discord.gg/krno)
 [![Last commit](https://img.shields.io/github/last-commit/krno-net/Hula)](https://github.com/krno-net/Hula/commits/main)
@@ -55,13 +55,21 @@ Open **Plugins → Hula → Preview** to interact with your UI in Edit mode. You
 - **Reload the UI.** With v0.4.0 or newer, [reset a panel or the whole UI](docs/STUDIO_PREVIEW.md#reload-the-ui). The optional [Play harness](docs/STUDIO_PREVIEW.md#reload-during-play) runs separately.
 - **Inspect a layout.** Use [Studio DevTools](docs/DEVTOOLS.md) in v0.5.0 or newer to find an element’s TSX source, try CSS and compare device sizes.
 
+### Agent lab
+
+An agent can see its own work without Studio. The [lab](docs/AGENT_UPDATE.md#see-your-work-in-the-agent-lab) runs the project, clicks and types like a player, and films animations as labelled frames with measured timing. It points out clipped text, weak contrast, soft pixels and motion that jumps, drags or never stops. It requires v0.6.0 or newer.
+
+```sh
+bun run hula lab film --do "click #open" --ms 600
+```
+
 ### Agent Update
 
 An agent can inspect the open preview, flag clipped text, send test clicks and compare layouts. Screenshots show a temporary copy in Studio’s viewport. Access is off by default and ends when the dock closes.
 
 New projects since v0.3.0 include an `AGENTS.md` guide. For an existing app, [add the guide](docs/AGENT_UPDATE.md#give-your-agent-the-project-guide) and [connect the preview](docs/AGENT_UPDATE.md#connect-the-preview).
 
-To add the preview tools to Claude Code, run this in your app folder. For other clients, see [Connect an MCP client](docs/AGENT_UPDATE.md#connect-an-mcp-client).
+To add the lab and preview tools to Claude Code, run this in your app folder. For other clients, see [Connect an MCP client](docs/AGENT_UPDATE.md#connect-an-mcp-client).
 
 ```sh
 claude mcp add hula -- bun run hula agent mcp
@@ -74,11 +82,12 @@ claude mcp add hula -- bun run hula agent mcp
 
 ## Highlights
 
+- **[UI components](docs/COMPONENTS.md).** Copy a sidebar, resizable panels, a chart or a questionnaire into your project. Try all eleven examples in the [starter gallery](examples/starter/src/client/Library.tsx).
 - **CSS.** Combine selectors, custom properties, nesting, media queries, transitions and keyframes. See the [supported features](docs/WEB_PARITY_SPEC.md).
 - **Layout.** Build flex and grid layouts with native Roblox objects. Add popovers, dialogs, disclosure groups and built-in icons.
 - **Live styling.** `mount()` creates a `ScreenGui`. Update styles with `updateCss()` and release the UI with `unmount()`.
 - **Output.** Sync with Rojo, build a place or export a single Luau file or separate runtime and app bundles.
-- **Testing.** Check layout and the cascade with the [headless emulator](packages/emulator/README.md).
+- **Testing.** Check screens and motion with the [agent lab](packages/cli/lab/README.md), or layout and the cascade with the [headless emulator](packages/emulator/README.md).
 
 ## Quick example
 
@@ -147,10 +156,10 @@ const handle = mount(<Counter />, {
 
 ### Create a project with Bun
 
-Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.5.2) to create a project in a new or empty folder.
+Use the [GitHub release](https://github.com/krno-net/Hula/releases/tag/v0.6.0) to create a project in a new or empty folder.
 
 ```sh
-bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.5.2/create-hula.tgz my-game
+bunx create-hula@https://github.com/krno-net/Hula/releases/download/v0.6.0/create-hula.tgz my-game
 cd my-game
 bun install
 bun dev
@@ -171,7 +180,7 @@ bun run create-hula ../my-game
 
 ### Live development and hot reload
 
-Upgrading a Bun project from v0.5.1 or earlier? Stop the dev server, run `bun run update:hula --to v0.5.2` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
+Upgrading a Bun project from v0.5.2 or earlier? Stop the dev server, run `bun run update:hula --to v0.6.0` and replace the Studio plugin below. The updater preserves your source and `hula.json`. If your UI still lives in a LocalScript, [split out the App component](docs/STUDIO_PREVIEW.md#share-your-component-with-studio) first.
 
 1. In a trusted app, set `"studioPreview": true` in `hula.json`. Preserve any custom preview settings.
 2. Run `bun run hula studio-plugin` once per plugin version. Move `HulaPreview.rbxm` to Studio’s **Plugins Folder** and restart Studio.
@@ -224,7 +233,7 @@ Release projects pin `@hula/core` and `hula` to the same GitHub tag. The CLI cac
 ```sh
 hula update --check      # Check for a newer release
 hula update              # Update both packages and install
-hula update --to v0.5.2  # Pin a specific release
+hula update --to v0.6.0  # Pin a specific release
 ```
 
 ### CLI commands
@@ -257,6 +266,16 @@ hula studio-plugin    # Build HulaPreview.rbxm
 hula reload full      # Refresh the UI and dependencies
 hula reload client    # Reuse shared modules
 hula reload part hud  # Reset the named ReloadBoundary
+```
+
+#### See your work without Studio
+
+```sh
+hula lab open                             # Picture, findings and ignored CSS
+hula lab act --do "click #open"           # Use the UI and see the result
+hula lab film --do "click #open"          # Frames and measured motion
+hula lab check                            # Phone, tablet and desktop sizes
+hula lab guide design                     # Also pixels, motion and css
 ```
 
 #### Inspect a trusted preview

@@ -7,21 +7,21 @@ Use the Hula dock to work on a menu or HUD without pressing Play. Rojo syncs com
 
 Use a Hula **app** with the starter Rojo layout. Install Node.js 20+, Bun and Studio’s Rojo plugin. Put `rojo` on `PATH`. This guide assumes an app with a client entry.
 
-- **New v0.5.2 app** · [Enable the preview](#enable-the-preview). The app already has `App.tsx`.
+- **New v0.6.0 app** · [Enable the preview](#enable-the-preview). The app already has `App.tsx`.
 - **Existing app** · [Upgrade the packages](#upgrade-an-existing-app) and check the client entry.
 - **Already connected** · [Reload the UI](#reload-the-ui) or [test input in the dock](#test-input-in-the-dock).
 
 ## Upgrade an existing app
 
-For a release-pinned Bun app on v0.5.1 or earlier, stop `bun dev` and run the following from the folder containing `hula.json` and `bun.lock`. If the project already uses v0.5.2 or newer, keep its version and use the matching plugin.
+For a release-pinned Bun app on v0.5.2 or earlier, stop `bun dev` and run the following from the folder containing `hula.json` and `bun.lock`. If the project already uses v0.6.0 or newer, keep its version and use the matching plugin.
 
 ```sh
-bun run update:hula --check --to v0.5.2
-bun run update:hula --to v0.5.2
+bun run update:hula --check --to v0.6.0
+bun run update:hula --to v0.6.0
 bun run hula --version
 ```
 
-Check for `hula v0.5.2`. The update changes the CLI and core package pins and runs the package manager. If installation stops after the pins change, run `bun install` and check the version again. Your source and `hula.json` stay intact.
+Check for `hula v0.6.0`. The update changes the CLI and core package pins and runs the package manager. If installation stops after the pins change, run `bun install` and check the version again. Your source and `hula.json` stay intact.
 
 Already exporting a named `App` from `src/client/App.tsx`? Skip the component split and [replace the plugin](#enable-the-preview). To review the new agent instructions without overwriting an existing guide, run `bun run hula agent setup --print`.
 

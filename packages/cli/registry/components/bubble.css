@@ -1,0 +1,89 @@
+@layer components {
+  .bubble-group,
+  .bubble-row {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: var(--spacing);
+  }
+
+  .bubble { width: 100%; }
+  .bubble-row { align-items: flex-start; }
+  .bubble[data-align="end"] .bubble-row { align-items: flex-end; }
+  .bubble-body { display: flex; flex-direction: column; }
+
+  .bubble-content {
+    display: block;
+    padding: 0.5rem 0.75rem;
+    border: none;
+    border-radius: var(--radius-xl);
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    text-align: left;
+    white-space: pre-wrap;
+  }
+
+  .bubble[data-variant="secondary"] .bubble-content {
+    background-color: var(--secondary);
+    color: var(--secondary-foreground);
+  }
+
+  .bubble[data-variant="muted"] .bubble-content {
+    background-color: var(--muted);
+    color: var(--muted-foreground);
+  }
+
+  .bubble[data-variant="tinted"] .bubble-content {
+    background-color: color-mix(in oklch, var(--primary) 12%, var(--background));
+    color: var(--primary);
+  }
+
+  .bubble[data-variant="outline"] .bubble-content {
+    border: 1px solid var(--border);
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+
+  .bubble[data-variant="ghost"] .bubble-body { width: 100%; }
+  .bubble[data-variant="ghost"] .bubble-content {
+    padding: 0;
+    border-radius: 0;
+    background-color: transparent;
+    color: var(--foreground);
+  }
+
+  .bubble[data-variant="destructive"] .bubble-content {
+    background-color: var(--destructive);
+    color: var(--destructive-foreground);
+  }
+
+  button.bubble-content:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  button.bubble-content:active { opacity: 0.8; }
+  button.bubble-content:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .bubble-reactions {
+    margin: 0 0.5rem;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing);
+    padding: var(--spacing) 0.5rem;
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--border);
+    background-color: var(--card);
+    color: var(--card-foreground);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .bubble-reactions[data-side="top"] { order: -1; }
+  .bubble-reactions[data-side="bottom"] { order: 2; }
+  .bubble-reactions[data-align="start"] { align-self: flex-start; }
+  .bubble-reactions[data-align="end"] { align-self: flex-end; }
+}

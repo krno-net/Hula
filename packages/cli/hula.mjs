@@ -59,7 +59,7 @@ function positionalArgs(list, valueFlags) {
 }
 
 const updateNoticePromise =
-	command && !["update", "version", "--version", "-v", "cursor", "agent", "studio-plugin", "reload", "stop", "restart", "status", "doctor"].includes(command)
+	command && !["update", "version", "--version", "-v", "cursor", "agent", "lab", "studio-plugin", "reload", "stop", "restart", "status", "doctor"].includes(command)
 		? checkForUpdateNotice({ currentVersion: cliVersion })
 		: Promise.resolve(null);
 
@@ -172,6 +172,11 @@ try {
 				console.log(JSON.stringify(await runAgent(process.cwd(), args), null, 2));
 			}
 			break;
+		case "lab": {
+			const { lab } = await import("./commands/lab.mjs");
+			await lab(process.cwd(), args);
+			break;
+		}
 		case "reload":
 			requestReload(process.cwd(), args);
 			console.log(`Requested ${args.join(" ") || "full"} UI reload through Rojo.`);
@@ -214,7 +219,7 @@ try {
 		}
 		default:
 			fail(
-				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula stop [--stale] | hula restart | hula status | hula doctor | hula reload [full|client|part <name>] | hula studio-plugin [--check|--update path] | hula agent setup [--print] | hula agent <command> | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
+				"usage: hula init [dir] [--module] [--local] | hula add <component...> [--overwrite] | hula update [--check] [--to vX.Y.Z] | hula dev | hula stop [--stale] | hula restart | hula status | hula doctor | hula reload [full|client|part <name>] | hula studio-plugin [--check|--update path] | hula agent setup [--print] | hula agent <command> | hula lab <command> | hula cursor <agent> <target|--clear> [state] | hula build | hula export | hula --version",
 			);
 	}
 } catch (e) {

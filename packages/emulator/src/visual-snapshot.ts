@@ -62,11 +62,19 @@ export interface SnapshotInstance {
 	Thickness?: number;
 	Transparency?: number;
 	BorderStrokePosition?: SnapshotEnumItem | string;
+	BorderOffset?: SnapshotUDim;
 	PaddingTop?: SnapshotUDim;
 	PaddingRight?: SnapshotUDim;
 	PaddingBottom?: SnapshotUDim;
 	PaddingLeft?: SnapshotUDim;
 	[key: string]: unknown;
+}
+
+export interface PaintOptions {
+	/** CSS family list for a Roblox font family, and how much of TextSize its letters take. */
+	font?: (family: string) => { css: string; em: number };
+	/** A drawable URL for a Roblox image, with its pixel size. */
+	image?: (source: string) => { url: string; width: number; height: number } | undefined;
 }
 
 const GUI_CLASSES = new Set([
@@ -145,9 +153,70 @@ function fontFamilyCss(fontFace: SnapshotInstance["FontFace"]): string {
 	return "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 }
 
-function resolvePaddingPx(u: SnapshotUDim | undefined, axisSize: number): number {
+const px = (value: number) => `${+value.toFixed(3)}px`;
+
+function shadowCss(shadow: SnapshotInstance, scale: number, isText: boolean): string {
+	const offset = shadow.Offset as { X: SnapshotUDim; Y: SnapshotUDim };
+	const spread = (shadow.Spread as { X: SnapshotUDim }).X.Offset;
+	const blur = (shadow.BlurRadius as SnapshotUDim).Offset;
+	const parts = [px(offset.X.Offset * scale), px(offset.Y.Offset * scale), px(blur)];
+	if (!isText) parts.push(px(spread * scale));
+	return `${shadow.Inset ? "inset " : ""}${parts.join(" ")} ${rgbaCss(shadow.Color, shadow.Transparency ?? 0)}`;
+}
+
+function gradientCss(gradient: SnapshotInstance, base: SnapshotColor3 | undefined, alpha: number, w: number, h: number): string | undefined {
+	const colors = (gradient.Color as { Keypoints?: { Time: number; Value: SnapshotColor3 }[] } | undefined)?.Keypoints;
+	const fades = (gradient.Transparency as unknown as { Keypoints?: { Time: number; Value: number }[] } | undefined)?.Keypoints;
+	if (!colors || colors.length < 2) return undefined;
+	const at = <T>(points: { Time: number; Value: T }[], time: number, mix: (a: T, b: T, t: number) => T): T => {
+		const next = points.findIndex((point) => point.Time >= time);
+		if (next <= 0) return points[next === 0 ? 0 : points.length - 1].Value;
+		const a = points[next - 1], b = points[next];
+		return mix(a.Value, b.Value, (time - a.Time) / Math.max(b.Time - a.Time, 1e-6));
+	};
+	const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+	// Color and transparency keep separate stops. Roblox multiplies the color with the background.
+	const times = [...new Set([...colors, ...(fades ?? [])].map((point) => point.Time))].sort((a, b) => a - b);
+	// Roblox ends a turned gradient where its line leaves the box. CSS goes on until the corners.
+	const turn = (((gradient.Rotation as number | undefined) ?? 0) * Math.PI) / 180;
+	const across = Math.abs(Math.cos(turn)), down = Math.abs(Math.sin(turn));
+	const line = Math.min(across > 1e-6 ? w / across : Infinity, down > 1e-6 ? h / down : Infinity) * ((gradient.Scale as number | undefined) ?? 1);
+	const reach = w > 0 && h > 0 ? line / (w * across + h * down) : 1;
+	const stops = times.map((time) => {
+		const c = at(colors, time, (a, b, t) => ({ R: lerp(a.R, b.R, t), G: lerp(a.G, b.G, t), B: lerp(a.B, b.B, t) }));
+		const fade = fades?.length ? at(fades, time, lerp) : 0;
+		const tint = { R: c.R * (base?.R ?? 1), G: c.G * (base?.G ?? 1), B: c.B * (base?.B ?? 1) };
+		return `${rgbaCss(tint, 1 - alpha * (1 - fade))} ${((0.5 + (time - 0.5) * reach) * 100).toFixed(3)}%`;
+	});
+	return `linear-gradient(${((gradient.Rotation ?? 0) + 90) % 360}deg, ${stops.join(", ")})`;
+}
+
+function imageHtml(node: SnapshotInstance, picture: { url: string; width: number; height: number }, w: number, h: number): string {
+	const region = node.ImageRectSize as SnapshotVec2 | undefined;
+	const offset = node.ImageRectOffset as SnapshotVec2 | undefined;
+	const cut = region && region.X > 0 && region.Y > 0;
+	const [sw, sh] = cut ? [region.X, region.Y] : [picture.width, picture.height];
+	const scaleType = enumName(node.ScaleType);
+	const pick = scaleType === "Fit" ? Math.min : scaleType === "Crop" ? Math.max : undefined;
+	const [kx, ky] = pick ? [pick(w / sw, h / sh), pick(w / sw, h / sh)] : [w / sw, h / sh];
+	const size = `${px(picture.width * kx)} ${px(picture.height * ky)}`;
+	const place = `${px((w - sw * kx) / 2 - (cut ? offset?.X ?? 0 : 0) * kx)} ${px((h - sh * ky) / 2 - (cut ? offset?.Y ?? 0 : 0) * ky)}`;
+	const url = `url("${picture.url}")`;
+	const tint = node.ImageColor3;
+	const white = !tint || tint.R + tint.G + tint.B > 2.99;
+	const paint = white
+		? [`background:${url} ${place}/${size} no-repeat`]
+		: [
+			`background:${url} ${place}/${size} no-repeat, ${rgbaCss(tint, 0)}`, "background-blend-mode:multiply",
+			`-webkit-mask:${url} ${place}/${size} no-repeat`, `mask:${url} ${place}/${size} no-repeat`,
+		];
+	const styles = ["position:absolute", "inset:0", "border-radius:inherit", "pointer-events:none", `opacity:${clamp(1 - (node.ImageTransparency ?? 0), 0, 1).toFixed(3)}`, ...paint];
+	return `<div style="${escapeHtml(styles.join(";"))}"></div>`;
+}
+
+function resolvePaddingPx(u: SnapshotUDim | undefined, axisSize: number, scale: number): number {
 	if (!u) return 0;
-	return u.Scale * axisSize + u.Offset;
+	return u.Scale * axisSize + u.Offset * scale;
 }
 
 function computeRootBounds(node: SnapshotInstance): { width: number; height: number } {
@@ -178,12 +247,19 @@ interface SnapshotStats {
 	textNodes: number;
 }
 
+/** How much larger a rotated box is painted before it is shrunk to its size. */
+const FINE = 8;
+
 function renderNodeHtml(
 	node: SnapshotInstance,
 	parentAbsX: number,
 	parentAbsY: number,
 	stats: SnapshotStats,
 	idMap?: Map<SnapshotInstance, number>,
+	options: PaintOptions = {},
+	parentScale = 1,
+	/** Inside a rotated box, which is painted enlarged. */
+	turned = false,
 ): string {
 	if (node.Visible === false) return "";
 
@@ -191,41 +267,50 @@ function renderNodeHtml(
 
 	// Non-GUI container (ScreenGui, Folder, etc.) — pass through to children
 	if (!GUI_CLASSES.has(node.ClassName)) {
-		return children.map((c) => renderNodeHtml(c, parentAbsX, parentAbsY, stats, idMap)).join("");
+		return children.map((c) => renderNodeHtml(c, parentAbsX, parentAbsY, stats, idMap, options, parentScale, turned)).join("");
 	}
 
 	stats.guiNodes++;
 	const isCanvasGroup = node.ClassName === "CanvasGroup";
 	if (isCanvasGroup) stats.canvasGroups++;
 
-	const absX = node.AbsolutePosition?.X ?? 0;
-	const absY = node.AbsolutePosition?.Y ?? 0;
-	const w = node.AbsoluteSize?.X ?? 0;
-	const h = node.AbsoluteSize?.Y ?? 0;
+	// Roblox keeps fractional geometry but draws straight edges on whole pixels. Rotated ones are smoothed.
+	const inTurn = turned || Boolean(node.Rotation);
+	const snap = inTurn ? (value: number) => value : Math.round;
+	const position = node.AbsolutePosition ?? { X: 0, Y: 0 };
+	const extent = node.AbsoluteSize ?? { X: 0, Y: 0 };
+	const absX = snap(position.X);
+	const absY = snap(position.Y);
+	const w = snap(position.X + extent.X) - absX;
+	const h = snap(position.Y + extent.Y) - absY;
 	const left = absX - parentAbsX;
 	const top = absY - parentAbsY;
 
 	// Inspect direct UI modifier children (UICorner, UIStroke, UIPadding, UIGradient)
 	let corner: SnapshotInstance | undefined;
-	let stroke: SnapshotInstance | undefined;
+	const strokes: SnapshotInstance[] = [];
 	let pad: SnapshotInstance | undefined;
 	let grad: SnapshotInstance | undefined;
+	let scale = parentScale;
+	const shadows: SnapshotInstance[] = [];
 	const guiChildren: SnapshotInstance[] = [];
 
 	for (const c of children) {
 		if (c.ClassName === "UICorner" && !corner) corner = c;
-		else if (c.ClassName === "UIStroke" && !stroke) stroke = c;
+		else if (c.ClassName === "UIStroke") strokes.push(c);
 		else if (c.ClassName === "UIPadding" && !pad) pad = c;
 		else if (c.ClassName === "UIGradient" && !grad) grad = c;
+		else if (c.ClassName === "UIScale") scale *= c.Scale as number;
+		else if (c.ClassName === "UIShadow") shadows.push(c);
 		else guiChildren.push(c);
 	}
 
 	const styles: string[] = [
 		"position:absolute",
-		`left:${left.toFixed(1)}px`,
-		`top:${top.toFixed(1)}px`,
-		`width:${w.toFixed(1)}px`,
-		`height:${h.toFixed(1)}px`,
+		`left:${px(left)}`,
+		`top:${px(top)}`,
+		`width:${px(w)}`,
+		`height:${px(h)}`,
 		"box-sizing:border-box",
 	];
 
@@ -234,20 +319,9 @@ function renderNodeHtml(
 	}
 
 	const bg = rgbaCss(node.BackgroundColor3, node.BackgroundTransparency ?? 0);
-	const gradAny = grad as unknown as
-		| { Color?: { Keypoints?: Array<{ Time: number; Value: SnapshotColor3 }> }; Transparency?: { Keypoints?: Array<{ Time: number; Value: number }> }; Rotation?: number }
-		| undefined;
-	if (gradAny?.Color?.Keypoints && gradAny.Color.Keypoints.length >= 2) {
-		const rot = ((gradAny.Rotation ?? 0) + 90) % 360;
-		const tPts = gradAny.Transparency?.Keypoints ?? [];
-		const stops = gradAny.Color.Keypoints.map((kp, i) => {
-			const trans = tPts[i]?.Value ?? tPts[0]?.Value ?? 0;
-			return `${rgbaCss(kp.Value, trans)} ${(kp.Time * 100).toFixed(1)}%`;
-		}).join(", ");
-		styles.push(`background:linear-gradient(${rot}deg, ${stops})`);
-	} else if (bg !== "transparent") {
-		styles.push(`background:${bg}`);
-	}
+	const gradient = grad && gradientCss(grad, node.BackgroundColor3, 1 - (node.BackgroundTransparency ?? 0), w, h);
+	if (gradient) styles.push(`background:${gradient}`);
+	else if (bg !== "transparent") styles.push(`background:${bg}`);
 
 	if (idMap !== undefined) {
 		// Match Roblox hit-testing: transparent non-Active containers (like ZIndex=10 overlay) are click-through.
@@ -255,28 +329,43 @@ function renderNodeHtml(
 			(node.ClassName === "Frame" || node.ClassName === "CanvasGroup") &&
 			bg === "transparent" &&
 			node.Active !== true &&
-			stroke === undefined;
+			strokes.length === 0;
 		styles.push(passThrough ? "pointer-events:none" : "pointer-events:auto");
 	}
 
 	if (corner?.CornerRadius) {
-		const cr = corner.CornerRadius;
-		const px = Math.min(w, h) * cr.Scale + cr.Offset;
-		if (px > 0) styles.push(`border-radius:${px.toFixed(1)}px`);
+		const short = Math.min(w, h);
+		const radius = (value: SnapshotUDim | undefined) =>
+			clamp(short * (value ?? corner.CornerRadius!).Scale + (value ?? corner.CornerRadius!).Offset * scale, 0, short / 2);
+		const sides = ["TopLeftRadius", "TopRightRadius", "BottomRightRadius", "BottomLeftRadius"]
+			.map((name) => radius(corner[name] as SnapshotUDim | undefined));
+		if (sides.some((value) => value > 0)) styles.push(`border-radius:${sides.map(px).join(" ")}`);
 	}
 
-	if (stroke && (stroke.Thickness ?? 0) > 0) {
-		const thickness = stroke.Thickness ?? 1;
-		const strokeColor = rgbaCss(stroke.Color, stroke.Transparency ?? 0);
-		if (strokeColor !== "transparent") {
-			const pos = enumName(stroke.BorderStrokePosition);
-			if (pos === "Outer") {
-				styles.push(`box-shadow:0 0 0 ${thickness.toFixed(1)}px ${strokeColor}`);
-			} else {
-				styles.push(`box-shadow:inset 0 0 0 ${thickness.toFixed(1)}px ${strokeColor}`);
-			}
+	const boxShadows: string[] = [];
+	const isTextClass = node.ClassName === "TextLabel" || node.ClassName === "TextButton" || node.ClassName === "TextBox";
+	let textStroke = "";
+	// The highest ZIndex lies on top, as the first shadow in a list does.
+	strokes.sort((a, b) => (b.ZIndex ?? 1) - (a.ZIndex ?? 1));
+	for (const stroke of strokes) {
+		const strokeColor = stroke.Enabled !== false ? rgbaCss(stroke.Color, stroke.Transparency ?? 0) : "transparent";
+		if (strokeColor === "transparent") continue;
+		const thickness = (stroke.Thickness ?? 1) * scale;
+		if (isTextClass && enumName(stroke.ApplyStrokeMode as SnapshotEnumItem) !== "Border") {
+			textStroke = `-webkit-text-stroke:${px(thickness * 2)} ${strokeColor};paint-order:stroke fill`;
+			continue;
 		}
+		const position = enumName(stroke.BorderStrokePosition);
+		const offset = (stroke.BorderOffset?.Scale ?? 0) * Math.min(w, h) + (stroke.BorderOffset?.Offset ?? 0) * scale;
+		// A gap between the box and its stroke shows what lies behind, which only an outline does.
+		if (position === "Outer" && offset !== 0) styles.push(`outline:${px(thickness)} solid ${strokeColor}`, `outline-offset:${px(offset)}`);
+		else if (position === "Outer") boxShadows.push(`0 0 0 ${px(thickness)} ${strokeColor}`);
+		else if (position === "Center") boxShadows.push(`0 0 0 ${px(thickness / 2)} ${strokeColor}`, `inset 0 0 0 ${px(thickness / 2)} ${strokeColor}`);
+		else boxShadows.push(`inset 0 0 0 ${px(thickness)} ${strokeColor}`);
 	}
+	const isTextShadow = (shadow: SnapshotInstance) => shadow.Name.startsWith("HulaTextShadow");
+	for (const shadow of shadows) if (!isTextShadow(shadow)) boxShadows.push(shadowCss(shadow, scale, false));
+	if (boxShadows.length) styles.push(`box-shadow:${boxShadows.join(", ")}`);
 
 	if (node.ClipsDescendants || isCanvasGroup || node.ClassName === "ScrollingFrame") {
 		styles.push("overflow:hidden");
@@ -294,12 +383,10 @@ function renderNodeHtml(
 	let textHtml = "";
 	if (node.ClassName === "ImageLabel" || node.ClassName === "ImageButton") {
 		const imgSrc = typeof node.Image === "string" ? node.Image : "";
-		if (
-			imgSrc.startsWith("http://") ||
-			imgSrc.startsWith("https://") ||
-			imgSrc.startsWith("/") ||
-			imgSrc.startsWith("data:")
-		) {
+		const picture = options.image?.(imgSrc);
+		if (picture) {
+			textHtml = imageHtml(node, picture, w, h);
+		} else if (/^(?:https?:\/\/|\/|data:)/.test(imgSrc)) {
 			const scaleType = enumName(node.ScaleType);
 			const fit = scaleType === "Crop" ? "cover" : scaleType === "Fit" ? "contain" : "fill";
 			const imgAlpha = clamp(1 - (node.ImageTransparency ?? 0), 0, 1);
@@ -308,7 +395,6 @@ function renderNodeHtml(
 	}
 
 	// Text rendering for TextLabel / TextButton / TextBox
-	const isTextClass = node.ClassName === "TextLabel" || node.ClassName === "TextButton" || node.ClassName === "TextBox";
 	if (isTextClass) {
 		const rawText = node.Text ?? "";
 		const showingPlaceholder = node.ClassName === "TextBox" && rawText === "" && Boolean(node.PlaceholderText);
@@ -319,17 +405,22 @@ function renderNodeHtml(
 			const textColor = showingPlaceholder
 				? rgbaCss(node.PlaceholderColor3 ?? node.TextColor3, node.TextTransparency ?? 0.45)
 				: rgbaCss(node.TextColor3, node.TextTransparency ?? 0);
-			const fontSize = node.TextSize ?? 14;
+			const face = options.font?.(node.FontFace?.Family ?? "");
+			// Roblox draws text at a whole pixel size.
+			const lineHeight = Math.floor((node.TextSize ?? 14) * scale + 0.001);
+			const fontSize = lineHeight * (face?.em ?? 1);
+			const textShadow = shadows.filter(isTextShadow).map((shadow) => shadowCss(shadow, scale, true)).join(", ");
+			const truncates = enumName(node.TextTruncate as SnapshotEnumItem) === "AtEnd" && !node.TextWrapped;
 			const alignX = enumName(node.TextXAlignment);
 			const alignY = enumName(node.TextYAlignment);
 			const justifyContent = alignX === "Center" ? "center" : alignX === "Right" ? "flex-end" : "flex-start";
 			const alignItems = alignY === "Top" ? "flex-start" : alignY === "Bottom" ? "flex-end" : "center";
 			const textAlign = alignX === "Center" ? "center" : alignX === "Right" ? "right" : "left";
 
-			const pt = resolvePaddingPx(pad?.PaddingTop, h);
-			const pr = resolvePaddingPx(pad?.PaddingRight, w);
-			const pb = resolvePaddingPx(pad?.PaddingBottom, h);
-			const pl = resolvePaddingPx(pad?.PaddingLeft, w);
+			const pt = resolvePaddingPx(pad?.PaddingTop, h, scale);
+			const pr = resolvePaddingPx(pad?.PaddingRight, w, scale);
+			const pb = resolvePaddingPx(pad?.PaddingBottom, h, scale);
+			const pl = resolvePaddingPx(pad?.PaddingLeft, w, scale);
 
 			const textStyles = [
 				"position:absolute",
@@ -338,14 +429,17 @@ function renderNodeHtml(
 				`justify-content:${justifyContent}`,
 				`align-items:${alignItems}`,
 				`text-align:${textAlign}`,
-				`padding:${pt.toFixed(1)}px ${pr.toFixed(1)}px ${pb.toFixed(1)}px ${pl.toFixed(1)}px`,
+				`padding:${px(pt)} ${px(pr)} ${px(pb)} ${px(pl)}`,
 				`color:${textColor}`,
-				`font-size:${fontSize}px`,
+				`font-size:${px(fontSize)}`,
 				`font-weight:${fontWeightCss(node.FontFace)}`,
-				`font-family:${fontFamilyCss(node.FontFace)}`,
+				`font-family:${face?.css ?? fontFamilyCss(node.FontFace)}`,
+				face ? "font-kerning:none;font-variant-ligatures:none" : "",
+				textShadow && `text-shadow:${textShadow}`,
+				textStroke,
 				enumName(node.FontFace?.Style) === "Italic" ? "font-style:italic" : "",
 				node.TextWrapped ? "white-space:pre-wrap;word-break:break-word" : "white-space:pre",
-				"line-height:1.2",
+				`line-height:${face ? px(lineHeight * ((node.LineHeight as number | undefined) || 1)) : 1.2}`,
 				"pointer-events:none",
 			].filter(Boolean);
 
@@ -354,7 +448,8 @@ function renderNodeHtml(
 				? escapeHtml(displayText).replace(/&lt;(\/?)(u|s|b|i)&gt;/gi, "<$1$2>")
 				: escapeHtml(displayText);
 
-			textHtml = `<span style="${textStyles.join(";")}">${body}</span>`;
+			const line = truncates ? `<span style="overflow:hidden;text-overflow:ellipsis;min-width:0">${body}</span>` : body;
+			textHtml = `<span style="${escapeHtml(textStyles.join(";"))}">${line}</span>`;
 		}
 	}
 
@@ -364,7 +459,7 @@ function renderNodeHtml(
 
 	const tooltip = `${node.ClassName} "${node.Name}" | pos(${Math.round(absX)}, ${Math.round(absY)}) size(${Math.round(w)}x${Math.round(h)}) z=${node.ZIndex ?? 1}${isCanvasGroup ? " [CanvasGroup]" : ""}`;
 
-	const innerChildren = guiChildren.map((c) => renderNodeHtml(c, absX, absY, stats, idMap)).join("");
+	const innerChildren = guiChildren.map((c) => renderNodeHtml(c, absX, absY, stats, idMap, options, scale, inTurn)).join("");
 	const classes = ["rbx-node", `rbx-${node.ClassName.toLowerCase()}`];
 	if (isCanvasGroup) classes.push("rbx-canvasgroup");
 
@@ -379,16 +474,20 @@ function renderNodeHtml(
 		idAttr = ` data-rbx-id="${id}"`;
 	}
 
-	return `<div class="${classes.join(" ")}"${idAttr} data-class="${escapeHtml(node.ClassName)}" data-name="${escapeHtml(node.Name)}" title="${escapeHtml(tooltip)}" style="${styles.join(";")}">${canvasBadge}${textHtml}${innerChildren}</div>`;
+	const html = `<div class="${classes.join(" ")}"${idAttr} data-class="${escapeHtml(node.ClassName)}" data-name="${escapeHtml(node.Name)}" title="${escapeHtml(tooltip)}" style="${escapeHtml(styles.join(";"))}">${canvasBadge}${textHtml}${innerChildren}</div>`;
+	if (!inTurn || turned) return html;
+	// A browser moves every box to whole pixels before it turns it. Painted large and shrunk again, boxes that meet still meet.
+	return `<div style="position:absolute;left:0;top:0;transform:scale(${1 / FINE});transform-origin:0 0;z-index:${node.ZIndex ?? 1}"><div style="zoom:${FINE}">${html}</div></div>`;
 }
 
 /** Renders just the inner Roblox GUI tree with stable `data-rbx-id` attributes for live interactive emulation. */
 export function renderLiveTreeHtml(
 	root: SnapshotInstance,
-	idMap: Map<SnapshotInstance, number>,
+	idMap?: Map<SnapshotInstance, number>,
+	options?: PaintOptions,
 ): { html: string; stats: SnapshotStats } {
 	const stats: SnapshotStats = { guiNodes: 0, canvasGroups: 0, textNodes: 0 };
-	const html = renderNodeHtml(root, 0, 0, stats, idMap);
+	const html = renderNodeHtml(root, 0, 0, stats, idMap, options);
 	return { html, stats };
 }
 

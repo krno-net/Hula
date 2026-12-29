@@ -1,0 +1,76 @@
+/* Conversation markers share the same baseline and icon size across variants. */
+@layer components {
+  .marker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: var(--spacing) 0;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    text-align: left;
+    text-decoration: none;
+  }
+
+  .marker-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .marker-icon svg { width: 1rem; height: 1rem; }
+  /* Leave room for the icon and gap when the inline row sizes to its text. */
+  .marker-content { min-width: 0; max-width: calc(100vw - 1.5rem); }
+  .marker:not(.marker-separator):not(.flex-col) .marker-content { flex: 1; }
+  .marker.flex-col { flex-direction: column; }
+
+  .marker-border,
+  .marker-separator {
+    display: flex;
+    width: 100%;
+  }
+
+  .marker-border {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.5rem;
+  }
+
+  .marker-separator {
+    justify-content: center;
+    gap: 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  .marker-separator::before,
+  .marker-separator::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background-color: var(--border);
+  }
+
+  button.marker,
+  a.marker { cursor: pointer; }
+
+  @media (hover: hover) {
+    button.marker:hover,
+    a.marker:hover { color: var(--foreground); }
+  }
+
+  .marker:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  button.marker:active,
+  a.marker:active { opacity: 0.8; }
+  .marker:disabled { opacity: 0.5; cursor: not-allowed; }
+}
